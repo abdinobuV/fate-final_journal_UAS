@@ -1,0 +1,388 @@
+Option Strict On
+Option Explicit On
+
+Public Enum GameState
+    MainMenu
+    Playing
+    Paused
+    LevelUp
+    GameOver
+End Enum
+
+Public Enum EnemyKind
+    Normal
+    Fast
+    Tank
+    Boss
+End Enum
+
+Public Enum UpgradeKind
+    Weapon
+    Passive
+    Evolution
+    Consumable
+End Enum
+
+Public Enum ProjectileKind
+    SlashArc
+    VictoryBeam
+    PartnerBolt
+    VolleyBolt
+    HomingSpear
+    CrimsonPiercer
+    NovaRing
+End Enum
+
+Public Class StarterPreset
+    Public Property Title As String
+    Public Property PrimaryWeaponKey As String
+    Public Property Description As String
+    Public Property AccentColor As Color
+End Class
+
+Public Class EvolutionRecipe
+    Public Property WeaponKey As String
+    Public Property PassiveKey As String
+    Public Property EvolutionKey As String
+    Public Property Description As String
+    Public Property ShortCode As String
+    Public Property AccentColor As Color
+End Class
+
+Public Module GameKeys
+    Public Const WeaponExcalibur As String = "Excalibur Slash"
+    Public Const WeaponManaOrb As String = "Mana Orb"
+    Public Const WeaponPartnerBarrage As String = "Partner Barrage"
+    Public Const WeaponCommandNova As String = "Command Nova"
+    Public Const WeaponHomingSpear As String = "Homing Spear"
+
+    Public Const PassiveAttackCrest As String = "Attack Crest"
+    Public Const PassiveAgilityBoots As String = "Agility Boots"
+    Public Const PassiveHasteRune As String = "Haste Rune"
+    Public Const PassiveAreaTome As String = "Area Tome"
+    Public Const PassiveQuartzMagnet As String = "Quartz Magnet"
+
+    Public Const EvoVictoryBeam As String = "Victory Beam"
+    Public Const EvoCelestialRing As String = "Celestial Ring"
+    Public Const EvoUnlimitedVolley As String = "Unlimited Volley"
+    Public Const EvoGrandSingularity As String = "Grand Singularity"
+    Public Const EvoCrimsonPiercer As String = "Crimson Piercer"
+
+    Public Const ConsumableGoldenApple As String = "Golden Apple"
+
+    Public ReadOnly AllWeapons As String() = {
+        WeaponExcalibur,
+        WeaponManaOrb,
+        WeaponPartnerBarrage,
+        WeaponCommandNova,
+        WeaponHomingSpear
+    }
+
+    Public ReadOnly AllPassives As String() = {
+        PassiveAttackCrest,
+        PassiveAgilityBoots,
+        PassiveHasteRune,
+        PassiveAreaTome,
+        PassiveQuartzMagnet
+    }
+
+    Public ReadOnly StarterPresets As StarterPreset() = {
+        New StarterPreset() With {
+            .Title = "Saber Vanguard",
+            .PrimaryWeaponKey = WeaponExcalibur,
+            .Description = "Excalibur Slash + Partner Barrage. Kuat untuk tebasan jarak dekat.",
+            .AccentColor = Color.FromArgb(245, 205, 78)
+        },
+        New StarterPreset() With {
+            .Title = "Astral Guardian",
+            .PrimaryWeaponKey = WeaponManaOrb,
+            .Description = "Mana Orb + Partner Barrage. Bola energi berputar melindungi badan.",
+            .AccentColor = Color.FromArgb(95, 205, 255)
+        },
+        New StarterPreset() With {
+            .Title = "Crimson Hunter",
+            .PrimaryWeaponKey = WeaponHomingSpear,
+            .Description = "Homing Spear + Partner Barrage. Tombak pelacak otomatis jarak jauh.",
+            .AccentColor = Color.FromArgb(245, 82, 102)
+        }
+    }
+
+    Public ReadOnly AllEvolutions As EvolutionRecipe() = {
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponExcalibur,
+            .PassiveKey = PassiveAttackCrest,
+            .EvolutionKey = EvoVictoryBeam,
+            .ShortCode = "VB",
+            .AccentColor = Color.FromArgb(255, 215, 78),
+            .Description = "Evolves Excalibur Slash: unleashes a wide radiant golden beam that pierces through entire waves of enemies."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponManaOrb,
+            .PassiveKey = PassiveAgilityBoots,
+            .EvolutionKey = EvoCelestialRing,
+            .ShortCode = "CR",
+            .AccentColor = Color.FromArgb(100, 225, 255),
+            .Description = "Evolves Mana Orb: permanent high-speed ring of 8 astral orbs with wider orbit radius and heavy impact."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponPartnerBarrage,
+            .PassiveKey = PassiveHasteRune,
+            .EvolutionKey = EvoUnlimitedVolley,
+            .ShortCode = "UV",
+            .AccentColor = Color.FromArgb(200, 145, 255),
+            .Description = "Evolves Partner Barrage: rapid-fire volley targeting up to 4 enemies simultaneously with piercing astral bolts."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponCommandNova,
+            .PassiveKey = PassiveAreaTome,
+            .EvolutionKey = EvoGrandSingularity,
+            .ShortCode = "GS",
+            .AccentColor = Color.FromArgb(255, 130, 88),
+            .Description = "Evolves Command Nova: colossal radial shockwave that crushes nearby foes with massive knockback."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponHomingSpear,
+            .PassiveKey = PassiveQuartzMagnet,
+            .EvolutionKey = EvoCrimsonPiercer,
+            .ShortCode = "CP",
+            .AccentColor = Color.FromArgb(255, 72, 92),
+            .Description = "Evolves Homing Spear: launches blazing crimson lances that pierce multiple foes and prioritize Boss Servants."
+        }
+    }
+
+    Public Function FindEvolutionForWeapon(weaponKey As String) As EvolutionRecipe
+        For Each recipe As EvolutionRecipe In AllEvolutions
+            If String.Equals(recipe.WeaponKey, weaponKey, StringComparison.OrdinalIgnoreCase) Then
+                Return recipe
+            End If
+        Next
+        Return Nothing
+    End Function
+
+    Public Function FindEvolutionForPassive(passiveKey As String) As EvolutionRecipe
+        For Each recipe As EvolutionRecipe In AllEvolutions
+            If String.Equals(recipe.PassiveKey, passiveKey, StringComparison.OrdinalIgnoreCase) Then
+                Return recipe
+            End If
+        Next
+        Return Nothing
+    End Function
+
+    Public Function GetItemShortCode(key As String) As String
+        Select Case key
+            Case WeaponExcalibur : Return "EX"
+            Case WeaponManaOrb : Return "MO"
+            Case WeaponPartnerBarrage : Return "PB"
+            Case WeaponCommandNova : Return "CN"
+            Case WeaponHomingSpear : Return "HS"
+            Case PassiveAttackCrest : Return "ATK"
+            Case PassiveAgilityBoots : Return "AGI"
+            Case PassiveHasteRune : Return "CD"
+            Case PassiveAreaTome : Return "AOE"
+            Case PassiveQuartzMagnet : Return "MAG"
+            Case EvoVictoryBeam : Return "VB"
+            Case EvoCelestialRing : Return "CR"
+            Case EvoUnlimitedVolley : Return "UV"
+            Case EvoGrandSingularity : Return "GS"
+            Case EvoCrimsonPiercer : Return "CP"
+            Case Else : Return "GA"
+        End Select
+    End Function
+
+    Public Function GetItemColor(key As String) As Color
+        Select Case key
+            Case WeaponExcalibur, EvoVictoryBeam
+                Return Color.FromArgb(245, 205, 78)
+            Case WeaponManaOrb, EvoCelestialRing
+                Return Color.FromArgb(95, 205, 255)
+            Case WeaponPartnerBarrage, EvoUnlimitedVolley
+                Return Color.FromArgb(185, 135, 255)
+            Case WeaponCommandNova, EvoGrandSingularity
+                Return Color.FromArgb(255, 135, 78)
+            Case WeaponHomingSpear, EvoCrimsonPiercer
+                Return Color.FromArgb(245, 82, 102)
+            Case PassiveAttackCrest
+                Return Color.FromArgb(238, 102, 92)
+            Case PassiveAgilityBoots
+                Return Color.FromArgb(95, 220, 155)
+            Case PassiveHasteRune
+                Return Color.FromArgb(120, 195, 255)
+            Case PassiveAreaTome
+                Return Color.FromArgb(240, 165, 90)
+            Case PassiveQuartzMagnet
+                Return Color.FromArgb(190, 130, 250)
+            Case Else
+                Return Color.FromArgb(255, 215, 95)
+        End Select
+    End Function
+
+    Public Function GetItemDescription(key As String, nextLevel As Integer) As String
+        Select Case key
+            Case WeaponExcalibur
+                Return If(nextLevel = 1,
+                    "Sweeps a crescent golden blade arc toward nearby enemies.",
+                    "Increases Excalibur arc damage, size, and slash speed. Lv.5 adds a back slash.")
+            Case WeaponManaOrb
+                Return If(nextLevel = 1,
+                    "Summons rotating astral mana orbs around your Servant.",
+                    "Adds another orbiting orb and increases spin speed and damage.")
+            Case WeaponPartnerBarrage
+                Return If(nextLevel = 1,
+                    "Your Partner Servant fires astral bolts at the nearest enemy.",
+                    "Fires faster and launches additional bolts per burst.")
+            Case WeaponCommandNova
+                Return If(nextLevel = 1,
+                    "Triggers a periodic Command Seal shockwave around you.",
+                    "Expands nova blast radius, damage, and cooldown speed.")
+            Case WeaponHomingSpear
+                Return If(nextLevel = 1,
+                    "Launches seeking spears that curve toward nearby enemies.",
+                    "Increases spear damage, firing rate, and extra projectiles.")
+            Case PassiveAttackCrest
+                Return "+18% Damage to all weapons and Noble Phantasms per level."
+            Case PassiveAgilityBoots
+                Return "+10% Movement Speed per level."
+            Case PassiveHasteRune
+                Return "-10% Weapon Cooldown per level."
+            Case PassiveAreaTome
+                Return "+16% Attack Area / Radius per level."
+            Case PassiveQuartzMagnet
+                Return "+38px EXP & Heal Orb Magnet Radius per level."
+            Case Else
+                Return "Restores +30 HP immediately and grants +500 Score."
+        End Select
+    End Function
+End Module
+
+Public Class PlayerEntity
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single = 20.0F
+    Public Property HP As Integer = 100
+    Public Property MaxHP As Integer = 100
+    Public Property BaseSpeed As Single = 260.0F
+    Public Property FacingLeft As Boolean = False
+    Public Property DashTimer As Single = 0.0F
+    Public Property DashCooldown As Single = 0.0F
+    Public Property DashDirX As Single = 0.0F
+    Public Property DashDirY As Single = 0.0F
+
+    Public Property Level As Integer = 1
+    Public Property Exp As Integer = 0
+    Public Property ExpToNext As Integer = 18
+    Public Property MagnetRadius As Single = 125.0F
+    Public Property InvulnTimer As Single = 0.0F
+    Public Property AimAngle As Single = 0.0F
+
+    Public ReadOnly Property Weapons As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
+    Public ReadOnly Property Passives As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
+    Public ReadOnly Property Evolutions As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+End Class
+
+Public Class DashAfterimage
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property FacingLeft As Boolean
+    Public Property Life As Single
+    Public Property MaxLife As Single
+End Class
+
+Public Class PartnerEntity
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single = 13.0F
+    Public Property OrbitAngle As Single = 0.0F
+    Public Property OrbitDistance As Single = 50.0F
+    Public Property FacingLeft As Boolean = False
+    Public Property FireCooldown As Single = 0.0F
+    Public Property BobPhase As Single = 0.0F
+End Class
+
+Public Class EnemyEntity
+    Public Property Id As Integer
+    Public Property Kind As EnemyKind
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single = 16.0F
+    Public Property HP As Integer = 30
+    Public Property MaxHP As Integer = 30
+    Public Property Speed As Single = 95.0F
+    Public Property ContactDamage As Integer = 10
+    Public Property ExpValue As Integer = 6
+    Public Property ScoreValue As Integer = 20
+    Public Property KnockbackX As Single = 0.0F
+    Public Property KnockbackY As Single = 0.0F
+    Public Property HitFlashTimer As Single = 0.0F
+    Public Property WalkPhase As Single = 0.0F
+    Public Property FacingLeft As Boolean = False
+    Public Property BossTitle As String = String.Empty
+    Public Property SpriteIndex As Integer = -1
+End Class
+
+Public Class ProjectileEntity
+    Public Property Kind As ProjectileKind
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property VelX As Single
+    Public Property VelY As Single
+    Public Property Angle As Single
+    Public Property Radius As Single = 10.0F
+    Public Property Length As Single = 60.0F
+    Public Property Width As Single = 16.0F
+    Public Property Damage As Integer = 15
+    Public Property PierceLeft As Integer = 1
+    Public Property Life As Single = 1.0F
+    Public Property MaxLife As Single = 1.0F
+    Public Property HomingSpeed As Single = 0.0F
+    Public Property PrioritizeBoss As Boolean = False
+    Public Property KnockbackForce As Single = 90.0F
+    Public Property ColorPrimary As Color = Color.Gold
+    Public Property ColorSecondary As Color = Color.White
+    Public ReadOnly Property HitEnemyIds As New HashSet(Of Integer)()
+End Class
+
+Public Class ExpOrbEntity
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Value As Integer = 6
+    Public Property IsHeal As Boolean = False
+    Public Property IsMagnetized As Boolean = False
+    Public Property Speed As Single = 360.0F
+    Public Property BobPhase As Single = 0.0F
+End Class
+
+Public Class UpgradeOption
+    Public Property Id As String = String.Empty
+    Public Property Title As String = String.Empty
+    Public Property Subtitle As String = String.Empty
+    Public Property Description As String = String.Empty
+    Public Property Kind As UpgradeKind
+    Public Property TargetKey As String = String.Empty
+    Public Property NextLevel As Integer = 1
+    Public Property AccentColor As Color = Color.Gold
+    Public Property SynergyHint As String = String.Empty
+    Public Property HasSynergyPartner As Boolean = False
+    Public Property CardRect As RectangleF = RectangleF.Empty
+End Class
+
+Public Class DamageTextEntity
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property VelY As Single = -48.0F
+    Public Property Text As String = String.Empty
+    Public Property Color As Color = Color.White
+    Public Property IsCritOrBig As Boolean = False
+    Public Property Life As Single = 0.65F
+    Public Property MaxLife As Single = 0.65F
+End Class
+
+Public Class ParticleEntity
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property VelX As Single
+    Public Property VelY As Single
+    Public Property Size As Single = 4.0F
+    Public Property Color As Color = Color.White
+    Public Property Life As Single = 0.35F
+    Public Property MaxLife As Single = 0.35F
+End Class

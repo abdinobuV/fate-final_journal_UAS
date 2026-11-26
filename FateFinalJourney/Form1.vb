@@ -1,0 +1,2898 @@
+Option Strict On
+Option Explicit On
+
+Imports System.Diagnostics
+Imports System.Drawing.Drawing2D
+Imports System.Drawing.Imaging
+Imports System.Drawing.Text
+Imports System.Globalization
+
+Public Class Form1
+    Private Const DashDuration As Single = 0.18F
+    Private Const DashCooldownDuration As Single = 2.0F
+    Private Const DashSpeed As Single = 840.0F
+    Private Const AfterimageInterval As Single = 0.025F
+    Private Const AfterimageLifetime As Single = 0.22F
+    Private Const GridCellSize As Integer = 48
+    Private Const MaxWeaponSlots As Integer = 5
+    Private Const MaxPassiveSlots As Integer = 5
+    Private Const MaxItemLevel As Integer = 5
+    Private Const MaxActiveRegularEnemies As Integer = 95
+    Private Const MaxParticles As Integer = 120
+    Private Const MaxDamageTexts As Integer = 45
+    Private Const MaxExpOrbs As Integer = 120
+
+    Private ReadOnly _gameTimer As New System.Windows.Forms.Timer() With {.Interval = 16}
+    Private ReadOnly _stopwatch As New Stopwatch()
+    Private ReadOnly _rng As New Random()
+    Private ReadOnly _pressedKeys As New HashSet(Of Keys)()
+
+    Private ReadOnly _afterimages As New List(Of DashAfterimage)()
+    Private ReadOnly _enemies As New List(Of EnemyEntity)()
+    Private ReadOnly _projectiles As New List(Of ProjectileEntity)()
+    Private ReadOnly _expOrbs As New List(Of ExpOrbEntity)()
+    Private ReadOnly _damageTexts As New List(Of DamageTextEntity)()
+    Private ReadOnly _particles As New List(Of ParticleEntity)()
+    Private ReadOnly _upgradeOptions As New List(Of UpgradeOption)()
+    Private ReadOnly _orbHitCooldowns As New Dictionary(Of Integer, Single)()
+
+    Private _gameState As GameState = GameState.MainMenu
+    Private _highScore As New HighScoreData()
+    Private _isNewRecord As Boolean = False
+    Private _selectedPresetIndex As Integer = 0
+    Private _menuAnimTime As Single = 0.0F
+
+    Private _lastFrameTime As Double = 0.0
+    Private _dashRequested As Boolean = False
+    Private _player As PlayerEntity
+    Private _partner As PartnerEntity
+    Private _nextEnemyId As Integer = 1
+
+    Private _afterimageSpawnTimer As Single = 0.0F
+    Private _walkAnimTime As Single = 0.0F
+    Private _isMoving As Boolean = False
+    Private _screenShakeTimer As Single = 0.0F
+
+    Private _elapsedTime As Single = 0.0F
+    Private _score As Integer = 0
+    Private _killCount As Integer = 0
+    Private _spawnTimer As Single = 0.5F
+    Private _nextBossTime As Single = 60.0F
+    Private _bossWarningTriggered As Boolean = False
+    Private _bossWarningTimer As Single = 0.0F
+    Private _bossCount As Integer = 0
+
+    Private _slashTimer As Single = 0.35F
+    Private _partnerTimer As Single = 0.45F
+    Private _novaTimer As Single = 1.6F
+    Private _spearTimer As Single = 0.9F
+    Private _manaOrbAngle As Single = 0.0F
+
+    Private _mousePos As PointF = PointF.Empty
+    Private _startButtonRect As RectangleF = RectangleF.Empty
+    Private ReadOnly _presetRects(2) As RectangleF
+    Private _playerPrevRect As RectangleF = RectangleF.Empty
+    Private _playerNextRect As RectangleF = RectangleF.Empty
+    Private _partnerPrevRect As RectangleF = RectangleF.Empty
+    Private _partnerNextRect As RectangleF = RectangleF.Empty
+    Private _randomSpriteRect As RectangleF = RectangleF.Empty
+    Private _pauseResumeRect As RectangleF = RectangleF.Empty
+    Private _pauseRestartRect As RectangleF = RectangleF.Empty
+    Private _pauseMenuRect As RectangleF = RectangleF.Empty
+    Private _restartButtonRect As RectangleF = RectangleF.Empty
+    Private _menuButtonRect As RectangleF = RectangleF.Empty
+
+    Private _isFullscreen As Boolean = False
+    Private _savedBorderStyle As FormBorderStyle = FormBorderStyle.Sizable
+    Private _savedWindowState As FormWindowState = FormWindowState.Normal
+    Private _arenaCache As Bitmap = Nothing
+
+    Public Sub New()
+        InitializeComponent()
+
+        SetStyle(ControlStyles.AllPaintingInWmPaint Or ControlStyles.UserPaint Or ControlStyles.OptimizedDoubleBuffer, True)
+        UpdateStyles()
+
+        KeyPreview = True
+        StartPosition = FormStartPosition.CenterScreen
+        ClientSize = New Size(1120, 700)
+
+        AssetManager.Initialize()
+        _highScore = ScoreManager.LoadHighScore()
+        PrepareInitialEntities()
+        _gameState = GameState.MainMenu
+
+        AddHandler _gameTimer.Tick, AddressOf OnGameTick
+        _stopwatch.Start()
+        _lastFrameTime = _stopwatch.Elapsed.TotalSeconds
+        _gameTimer.Start()
+    End Sub
+
+    Private Sub StartNewGame()
+        AssetManager.LoadSessionEnemyPool(18, _rng)
+        ResetGame()
+    End Sub
+
+    Private Sub PrepareInitialEntities()
+        _player = New PlayerEntity() With {
+            .X = CSng(ClientSize.Width) / 2.0F,
+            .Y = CSng(ClientSize.Height) / 2.0F
+        }
+        Dim preset As StarterPreset = GameKeys.StarterPresets(Math.Clamp(_selectedPresetIndex, 0, GameKeys.StarterPresets.Length - 1))
+        _player.Weapons(preset.PrimaryWeaponKey) = 1
+        _player.Weapons(GameKeys.WeaponPartnerBarrage) = 1
+
+        _partner = New PartnerEntity() With {
+            .X = _player.X + 46.0F,
+            .Y = _player.Y - 22.0F,
+            .OrbitAngle = -0.45F
+        }
+    End Sub
+
+    Private Sub ResetGame()
+        _gameState = GameState.Playing
+        _isNewRecord = False
+        _pressedKeys.Clear()
+        _dashRequested = False
+        _nextEnemyId = 1
+
+        PrepareInitialEntities()
+
+        _afterimages.Clear()
+        _enemies.Clear()
+        _projectiles.Clear()
+        _expOrbs.Clear()
+        _damageTexts.Clear()
+        _particles.Clear()
+        _upgradeOptions.Clear()
+        _orbHitCooldowns.Clear()
+
+        _afterimageSpawnTimer = 0.0F
+        _walkAnimTime = 0.0F
+        _isMoving = False
+        _screenShakeTimer = 0.0F
+
+        _elapsedTime = 0.0F
+        _score = 0
+        _killCount = 0
+        _spawnTimer = 0.6F
+        _nextBossTime = 60.0F
+        _bossWarningTriggered = False
+        _bossWarningTimer = 0.0F
+        _bossCount = 0
+
+        _slashTimer = 0.35F
+        _partnerTimer = 0.45F
+        _novaTimer = 1.5F
+        _spearTimer = 0.85F
+        _manaOrbAngle = 0.0F
+    End Sub
+
+    Protected Overrides Function IsInputKey(keyData As Keys) As Boolean
+        Dim keyCode As Keys = keyData And Keys.KeyCode
+        Select Case keyCode
+            Case Keys.Up, Keys.Down, Keys.Left, Keys.Right, Keys.Space, Keys.Enter,
+                 Keys.W, Keys.A, Keys.S, Keys.D,
+                 Keys.P, Keys.Escape, Keys.R, Keys.M, Keys.F11,
+                 Keys.D1, Keys.D2, Keys.D3, Keys.NumPad1, Keys.NumPad2, Keys.NumPad3
+                Return True
+            Case Else
+                Return MyBase.IsInputKey(keyData)
+        End Select
+    End Function
+
+    Protected Overrides Sub OnKeyDown(e As KeyEventArgs)
+        If e.KeyCode = Keys.F11 Then
+            ToggleFullscreen()
+            MyBase.OnKeyDown(e)
+            Return
+        End If
+
+        Select Case _gameState
+            Case GameState.MainMenu
+                If e.KeyCode = Keys.D1 OrElse e.KeyCode = Keys.NumPad1 Then
+                    _selectedPresetIndex = 0
+                ElseIf e.KeyCode = Keys.D2 OrElse e.KeyCode = Keys.NumPad2 Then
+                    _selectedPresetIndex = 1
+                ElseIf e.KeyCode = Keys.D3 OrElse e.KeyCode = Keys.NumPad3 Then
+                    _selectedPresetIndex = 2
+                ElseIf e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Space Then
+                    StartNewGame()
+                End If
+
+            Case GameState.Playing
+                If e.KeyCode = Keys.P OrElse e.KeyCode = Keys.Escape Then
+                    _gameState = GameState.Paused
+                    _pressedKeys.Clear()
+                    _dashRequested = False
+                Else
+                    If e.KeyCode = Keys.Space AndAlso Not _pressedKeys.Contains(Keys.Space) Then
+                        _dashRequested = True
+                    End If
+                    _pressedKeys.Add(e.KeyCode)
+                End If
+
+            Case GameState.Paused
+                If e.KeyCode = Keys.P OrElse e.KeyCode = Keys.Escape Then
+                    _gameState = GameState.Playing
+                ElseIf e.KeyCode = Keys.R Then
+                    StartNewGame()
+                ElseIf e.KeyCode = Keys.M Then
+                    _gameState = GameState.MainMenu
+                End If
+
+            Case GameState.LevelUp
+                Dim pickIndex As Integer = -1
+                If e.KeyCode = Keys.D1 OrElse e.KeyCode = Keys.NumPad1 Then
+                    pickIndex = 0
+                ElseIf e.KeyCode = Keys.D2 OrElse e.KeyCode = Keys.NumPad2 Then
+                    pickIndex = 1
+                ElseIf e.KeyCode = Keys.D3 OrElse e.KeyCode = Keys.NumPad3 Then
+                    pickIndex = 2
+                End If
+
+                If pickIndex >= 0 AndAlso pickIndex < _upgradeOptions.Count Then
+                    ApplyUpgradeOption(_upgradeOptions(pickIndex))
+                End If
+
+            Case GameState.GameOver
+                If e.KeyCode = Keys.R Then
+                    StartNewGame()
+                ElseIf e.KeyCode = Keys.M Then
+                    _gameState = GameState.MainMenu
+                End If
+        End Select
+
+        MyBase.OnKeyDown(e)
+    End Sub
+
+    Protected Overrides Sub OnKeyUp(e As KeyEventArgs)
+        _pressedKeys.Remove(e.KeyCode)
+        MyBase.OnKeyUp(e)
+    End Sub
+
+    Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
+        _mousePos = New PointF(CSng(e.X), CSng(e.Y))
+        MyBase.OnMouseMove(e)
+    End Sub
+
+    Protected Overrides Sub OnMouseDown(e As MouseEventArgs)
+        If e.Button = MouseButtons.Left Then
+            Dim clickPt As New PointF(CSng(e.X), CSng(e.Y))
+            _mousePos = clickPt
+
+            Select Case _gameState
+                Case GameState.MainMenu
+                    If _startButtonRect.Contains(clickPt) Then
+                        StartNewGame()
+                    ElseIf _playerPrevRect.Contains(clickPt) Then
+                        AssetManager.CyclePlayerSprite(-1)
+                    ElseIf _playerNextRect.Contains(clickPt) Then
+                        AssetManager.CyclePlayerSprite(1)
+                    ElseIf _partnerPrevRect.Contains(clickPt) Then
+                        AssetManager.CyclePartnerSprite(-1)
+                    ElseIf _partnerNextRect.Contains(clickPt) Then
+                        AssetManager.CyclePartnerSprite(1)
+                    ElseIf _randomSpriteRect.Contains(clickPt) Then
+                        AssetManager.RandomizeCharacterSprites(_rng)
+                    Else
+                        For i As Integer = 0 To _presetRects.Length - 1
+                            If _presetRects(i).Contains(clickPt) Then
+                                _selectedPresetIndex = i
+                                Exit For
+                            End If
+                        Next
+                    End If
+
+                Case GameState.LevelUp
+                    For Each opt As UpgradeOption In _upgradeOptions
+                        If opt.CardRect.Contains(clickPt) Then
+                            ApplyUpgradeOption(opt)
+                            Exit For
+                        End If
+                    Next
+
+                Case GameState.Paused
+                    If _pauseResumeRect.Contains(clickPt) Then
+                        _gameState = GameState.Playing
+                    ElseIf _pauseRestartRect.Contains(clickPt) Then
+                        StartNewGame()
+                    ElseIf _pauseMenuRect.Contains(clickPt) Then
+                        _gameState = GameState.MainMenu
+                    End If
+
+                Case GameState.GameOver
+                    If _restartButtonRect.Contains(clickPt) Then
+                        StartNewGame()
+                    ElseIf _menuButtonRect.Contains(clickPt) Then
+                        _gameState = GameState.MainMenu
+                    End If
+            End Select
+        End If
+
+        MyBase.OnMouseDown(e)
+    End Sub
+
+    Protected Overrides Sub OnDeactivate(e As EventArgs)
+        _pressedKeys.Clear()
+        _dashRequested = False
+        MyBase.OnDeactivate(e)
+    End Sub
+
+    Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
+        If _arenaCache IsNot Nothing Then
+            _arenaCache.Dispose()
+            _arenaCache = Nothing
+        End If
+        AssetManager.DisposeAll()
+        MyBase.OnFormClosing(e)
+    End Sub
+
+    Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
+        _gameTimer.Stop()
+        RemoveHandler _gameTimer.Tick, AddressOf OnGameTick
+        _gameTimer.Dispose()
+        _stopwatch.Stop()
+        MyBase.OnFormClosed(e)
+    End Sub
+
+    Protected Overrides Sub OnResize(e As EventArgs)
+        MyBase.OnResize(e)
+        If _player IsNot Nothing AndAlso ClientSize.Width > 0 AndAlso ClientSize.Height > 0 Then
+            Dim minX As Single = _player.Radius
+            Dim maxX As Single = Math.Max(minX, CSng(ClientSize.Width) - _player.Radius)
+            Dim minY As Single = _player.Radius
+            Dim maxY As Single = Math.Max(minY, CSng(ClientSize.Height) - _player.Radius)
+            _player.X = Math.Clamp(_player.X, minX, maxX)
+            _player.Y = Math.Clamp(_player.Y, minY, maxY)
+        End If
+        Invalidate()
+    End Sub
+
+    Private Sub ToggleFullscreen()
+        If Not _isFullscreen Then
+            _savedBorderStyle = FormBorderStyle
+            _savedWindowState = WindowState
+            WindowState = FormWindowState.Normal
+            FormBorderStyle = FormBorderStyle.None
+            WindowState = FormWindowState.Maximized
+            _isFullscreen = True
+        Else
+            WindowState = FormWindowState.Normal
+            FormBorderStyle = _savedBorderStyle
+            WindowState = _savedWindowState
+            _isFullscreen = False
+        End If
+    End Sub
+
+    Private Sub OnGameTick(sender As Object, e As EventArgs)
+        Dim currentSeconds As Double = _stopwatch.Elapsed.TotalSeconds
+        Dim dt As Single = CSng(currentSeconds - _lastFrameTime)
+        _lastFrameTime = currentSeconds
+        dt = Math.Clamp(dt, 0.0F, 0.05F)
+
+        If _gameState = GameState.Playing Then
+            UpdateGame(dt)
+        ElseIf _gameState = GameState.MainMenu Then
+            _menuAnimTime += dt
+        End If
+
+        Invalidate()
+    End Sub
+
+    Private Function GetWeaponLevel(key As String) As Integer
+        Dim lv As Integer = 0
+        _player.Weapons.TryGetValue(key, lv)
+        Return lv
+    End Function
+
+    Private Function GetPassiveLevel(key As String) As Integer
+        Dim lv As Integer = 0
+        _player.Passives.TryGetValue(key, lv)
+        Return lv
+    End Function
+
+    Private Function GetDamageMultiplier() As Single
+        Return 1.0F + 0.18F * CSng(GetPassiveLevel(GameKeys.PassiveAttackCrest))
+    End Function
+
+    Private Function GetMoveSpeed() As Single
+        Return _player.BaseSpeed * (1.0F + 0.10F * CSng(GetPassiveLevel(GameKeys.PassiveAgilityBoots)))
+    End Function
+
+    Private Function GetCooldownMultiplier() As Single
+        Return Math.Max(0.45F, 1.0F - 0.10F * CSng(GetPassiveLevel(GameKeys.PassiveHasteRune)))
+    End Function
+
+    Private Function GetAreaMultiplier() As Single
+        Return 1.0F + 0.16F * CSng(GetPassiveLevel(GameKeys.PassiveAreaTome))
+    End Function
+
+    Private Sub UpdateGame(dt As Single)
+        _elapsedTime += dt
+        If _screenShakeTimer > 0.0F Then
+            _screenShakeTimer = Math.Max(0.0F, _screenShakeTimer - dt)
+        End If
+        If _bossWarningTimer > 0.0F Then
+            _bossWarningTimer = Math.Max(0.0F, _bossWarningTimer - dt)
+        End If
+
+        _player.MagnetRadius = 125.0F + 38.0F * CSng(GetPassiveLevel(GameKeys.PassiveQuartzMagnet))
+
+        UpdatePlayer(dt)
+        UpdatePartner(dt)
+        UpdateSpawning(dt)
+        UpdateWeapons(dt)
+        UpdateProjectiles(dt)
+        UpdateEnemies(dt)
+        UpdateExpOrbs(dt)
+        UpdateEffects(dt)
+    End Sub
+
+    Private Sub UpdatePlayer(dt As Single)
+        If _player.DashCooldown > 0.0F Then
+            _player.DashCooldown = Math.Max(0.0F, _player.DashCooldown - dt)
+        End If
+        If _player.InvulnTimer > 0.0F Then
+            _player.InvulnTimer = Math.Max(0.0F, _player.InvulnTimer - dt)
+        End If
+
+        Dim moveX As Single = 0.0F
+        Dim moveY As Single = 0.0F
+
+        If _pressedKeys.Contains(Keys.W) OrElse _pressedKeys.Contains(Keys.Up) Then
+            moveY -= 1.0F
+        End If
+        If _pressedKeys.Contains(Keys.S) OrElse _pressedKeys.Contains(Keys.Down) Then
+            moveY += 1.0F
+        End If
+        If _pressedKeys.Contains(Keys.A) OrElse _pressedKeys.Contains(Keys.Left) Then
+            moveX -= 1.0F
+        End If
+        If _pressedKeys.Contains(Keys.D) OrElse _pressedKeys.Contains(Keys.Right) Then
+            moveX += 1.0F
+        End If
+
+        Dim lengthSq As Single = moveX * moveX + moveY * moveY
+        If lengthSq > 0.0F Then
+            Dim invLen As Single = 1.0F / MathF.Sqrt(lengthSq)
+            moveX *= invLen
+            moveY *= invLen
+            _player.AimAngle = MathF.Atan2(moveY, moveX)
+        End If
+
+        If moveX < 0.0F Then
+            _player.FacingLeft = True
+        ElseIf moveX > 0.0F Then
+            _player.FacingLeft = False
+        End If
+
+        If _dashRequested AndAlso _player.DashCooldown <= 0.0F AndAlso _player.DashTimer <= 0.0F Then
+            _player.DashTimer = DashDuration
+            _player.DashCooldown = DashCooldownDuration
+
+            If lengthSq > 0.0F Then
+                _player.DashDirX = moveX
+                _player.DashDirY = moveY
+            Else
+                _player.DashDirX = If(_player.FacingLeft, -1.0F, 1.0F)
+                _player.DashDirY = 0.0F
+            End If
+
+            _afterimageSpawnTimer = 0.0F
+            SpawnAfterimage()
+        End If
+        _dashRequested = False
+
+        If _player.DashTimer > 0.0F Then
+            _player.X += _player.DashDirX * DashSpeed * dt
+            _player.Y += _player.DashDirY * DashSpeed * dt
+            _player.DashTimer = Math.Max(0.0F, _player.DashTimer - dt)
+
+            _afterimageSpawnTimer += dt
+            If _afterimageSpawnTimer >= AfterimageInterval Then
+                _afterimageSpawnTimer -= AfterimageInterval
+                SpawnAfterimage()
+            End If
+
+            _isMoving = True
+        Else
+            Dim moveSpeed As Single = GetMoveSpeed()
+            _player.X += moveX * moveSpeed * dt
+            _player.Y += moveY * moveSpeed * dt
+
+            _isMoving = (lengthSq > 0.0F)
+            If _isMoving Then
+                _walkAnimTime += dt * 11.0F
+            Else
+                _walkAnimTime = 0.0F
+            End If
+        End If
+
+        Dim minX As Single = _player.Radius
+        Dim maxX As Single = Math.Max(minX, CSng(ClientSize.Width) - _player.Radius)
+        Dim minY As Single = _player.Radius
+        Dim maxY As Single = Math.Max(minY, CSng(ClientSize.Height) - _player.Radius)
+        _player.X = Math.Clamp(_player.X, minX, maxX)
+        _player.Y = Math.Clamp(_player.Y, minY, maxY)
+    End Sub
+
+    Private Sub SpawnAfterimage()
+        _afterimages.Add(New DashAfterimage() With {
+            .X = _player.X,
+            .Y = _player.Y,
+            .FacingLeft = _player.FacingLeft,
+            .Life = AfterimageLifetime,
+            .MaxLife = AfterimageLifetime
+        })
+    End Sub
+
+    Private Sub UpdatePartner(dt As Single)
+        _partner.OrbitAngle += dt * 1.65F
+        _partner.BobPhase += dt * 5.2F
+
+        Dim targetX As Single = _player.X + MathF.Cos(_partner.OrbitAngle) * _partner.OrbitDistance
+        Dim targetY As Single = _player.Y + MathF.Sin(_partner.OrbitAngle) * _partner.OrbitDistance
+        Dim followFactor As Single = Math.Min(1.0F, dt * 11.0F)
+
+        _partner.X += (targetX - _partner.X) * followFactor
+        _partner.Y += (targetY - _partner.Y) * followFactor
+
+        Dim nearest As EnemyEntity = FindNearestEnemy(_partner.X, _partner.Y, 650.0F, False)
+        If nearest IsNot Nothing Then
+            _partner.FacingLeft = (nearest.X < _partner.X)
+        Else
+            _partner.FacingLeft = _player.FacingLeft
+        End If
+    End Sub
+
+    Private Sub UpdateSpawning(dt As Single)
+        If Not _bossWarningTriggered AndAlso _elapsedTime >= _nextBossTime - 3.0F Then
+            _bossWarningTriggered = True
+            _bossWarningTimer = 3.5F
+        End If
+
+        If _elapsedTime >= _nextBossTime Then
+            _bossCount += 1
+            _nextBossTime += 60.0F
+            _bossWarningTriggered = False
+            SpawnBossEnemy()
+        End If
+
+        Dim waveTier As Integer = CInt(Math.Floor(_elapsedTime / 30.0F))
+        Dim regularCount As Integer = 0
+        For Each enemy As EnemyEntity In _enemies
+            If enemy.Kind <> EnemyKind.Boss Then
+                regularCount += 1
+            End If
+        Next
+
+        _spawnTimer -= dt
+        If _spawnTimer <= 0.0F Then
+            Dim interval As Single = Math.Max(0.28F, 1.15F - CSng(waveTier) * 0.13F)
+            _spawnTimer = interval
+
+            If regularCount < MaxActiveRegularEnemies Then
+                Dim burstCount As Integer = Math.Min(5, 1 + (waveTier \ 2))
+                For i As Integer = 1 To burstCount
+                    If regularCount + i > MaxActiveRegularEnemies Then
+                        Exit For
+                    End If
+                    SpawnRegularEnemy(waveTier)
+                Next
+            End If
+        End If
+    End Sub
+
+    Private Function PickEdgeSpawnPosition(margin As Single) As PointF
+        Dim w As Single = Math.Max(200.0F, CSng(ClientSize.Width))
+        Dim h As Single = Math.Max(200.0F, CSng(ClientSize.Height))
+        Dim edge As Integer = _rng.Next(4)
+
+        Select Case edge
+            Case 0
+                Return New PointF(CSng(_rng.NextDouble()) * w, -margin)
+            Case 1
+                Return New PointF(w + margin, CSng(_rng.NextDouble()) * h)
+            Case 2
+                Return New PointF(CSng(_rng.NextDouble()) * w, h + margin)
+            Case Else
+                Return New PointF(-margin, CSng(_rng.NextDouble()) * h)
+        End Select
+    End Function
+
+    Private Sub SpawnRegularEnemy(waveTier As Integer)
+        Dim pos As PointF = PickEdgeSpawnPosition(28.0F)
+        Dim hpScale As Single = 1.0F + CSng(waveTier) * 0.32F
+        Dim speedScale As Single = 1.0F + Math.Min(0.45F, CSng(waveTier) * 0.045F)
+
+        Dim roll As Integer = _rng.Next(100)
+        Dim kind As EnemyKind
+        If waveTier >= 2 AndAlso roll < Math.Min(26, 10 + waveTier * 3) Then
+            kind = EnemyKind.Tank
+        ElseIf waveTier >= 1 AndAlso roll < Math.Min(58, 28 + waveTier * 5) Then
+            kind = EnemyKind.Fast
+        Else
+            kind = EnemyKind.Normal
+        End If
+
+        Dim enemy As New EnemyEntity() With {
+            .Id = _nextEnemyId,
+            .Kind = kind,
+            .X = pos.X,
+            .Y = pos.Y,
+            .WalkPhase = CSng(_rng.NextDouble() * Math.PI * 2.0),
+            .SpriteIndex = If(AssetManager.SessionEnemyCount > 0, _rng.Next(AssetManager.SessionEnemyCount), -1)
+        }
+        _nextEnemyId += 1
+
+        Select Case kind
+            Case EnemyKind.Fast
+                enemy.Radius = 13.0F
+                enemy.MaxHP = CInt(Math.Round(22.0F * hpScale))
+                enemy.Speed = 148.0F * speedScale
+                enemy.ContactDamage = 9
+                enemy.ExpValue = 10
+                enemy.ScoreValue = 25
+            Case EnemyKind.Tank
+                enemy.Radius = 23.0F
+                enemy.MaxHP = CInt(Math.Round(95.0F * hpScale))
+                enemy.Speed = 66.0F * speedScale
+                enemy.ContactDamage = 18
+                enemy.ExpValue = 22
+                enemy.ScoreValue = 55
+            Case Else
+                enemy.Radius = 16.0F
+                enemy.MaxHP = CInt(Math.Round(36.0F * hpScale))
+                enemy.Speed = 94.0F * speedScale
+                enemy.ContactDamage = 12
+                enemy.ExpValue = 11
+                enemy.ScoreValue = 20
+        End Select
+
+        enemy.HP = enemy.MaxHP
+        _enemies.Add(enemy)
+    End Sub
+
+    Private Sub SpawnBossEnemy()
+        Dim pos As PointF = PickEdgeSpawnPosition(42.0F)
+        Dim bossHp As Integer = 460 + (_bossCount - 1) * 420
+        Dim titles As String() = {"SHADOW ALTER", "CRIMSON LANCER", "VOID ARCHER", "GRAND BERSERKER"}
+        Dim title As String = titles((_bossCount - 1) Mod titles.Length)
+
+        Dim boss As New EnemyEntity() With {
+            .Id = _nextEnemyId,
+            .Kind = EnemyKind.Boss,
+            .X = pos.X,
+            .Y = pos.Y,
+            .Radius = 33.0F,
+            .MaxHP = bossHp,
+            .HP = bossHp,
+            .Speed = 76.0F + Math.Min(32.0F, CSng(_bossCount - 1) * 6.0F),
+            .ContactDamage = 18 + (_bossCount - 1) * 4,
+            .ExpValue = 120 + (_bossCount - 1) * 40,
+            .ScoreValue = 600 + (_bossCount - 1) * 250,
+            .BossTitle = String.Format(CultureInfo.InvariantCulture, "BOSS SERVANT: {0}", title)
+        }
+        _nextEnemyId += 1
+        _enemies.Add(boss)
+        _screenShakeTimer = 0.25F
+    End Sub
+
+    Private Function FindNearestEnemy(originX As Single, originY As Single, maxRange As Single, prioritizeBoss As Boolean, Optional excludeIds As HashSet(Of Integer) = Nothing) As EnemyEntity
+        Dim bestBoss As EnemyEntity = Nothing
+        Dim bestBossDistSq As Single = maxRange * maxRange
+        Dim bestRegular As EnemyEntity = Nothing
+        Dim bestRegularDistSq As Single = maxRange * maxRange
+
+        For Each enemy As EnemyEntity In _enemies
+            If excludeIds IsNot Nothing AndAlso excludeIds.Contains(enemy.Id) Then
+                Continue For
+            End If
+
+            Dim dx As Single = enemy.X - originX
+            Dim dy As Single = enemy.Y - originY
+            Dim distSq As Single = dx * dx + dy * dy
+
+            If prioritizeBoss AndAlso enemy.Kind = EnemyKind.Boss Then
+                If distSq <= bestBossDistSq Then
+                    bestBossDistSq = distSq
+                    bestBoss = enemy
+                End If
+            ElseIf distSq <= bestRegularDistSq Then
+                bestRegularDistSq = distSq
+                bestRegular = enemy
+            End If
+        Next
+
+        If bestBoss IsNot Nothing Then
+            Return bestBoss
+        End If
+        Return bestRegular
+    End Function
+
+    Private Function FindNearestEnemies(originX As Single, originY As Single, maxRange As Single, count As Integer) As List(Of EnemyEntity)
+        Dim candidates As New List(Of KeyValuePair(Of Single, EnemyEntity))()
+        Dim maxRangeSq As Single = maxRange * maxRange
+
+        For Each enemy As EnemyEntity In _enemies
+            Dim dx As Single = enemy.X - originX
+            Dim dy As Single = enemy.Y - originY
+            Dim distSq As Single = dx * dx + dy * dy
+            If distSq <= maxRangeSq Then
+                candidates.Add(New KeyValuePair(Of Single, EnemyEntity)(distSq, enemy))
+            End If
+        Next
+
+        candidates.Sort(Function(a, b) a.Key.CompareTo(b.Key))
+
+        Dim result As New List(Of EnemyEntity)()
+        Dim limit As Integer = Math.Min(count, candidates.Count)
+        For i As Integer = 0 To limit - 1
+            result.Add(candidates(i).Value)
+        Next
+        Return result
+    End Function
+
+    Private Sub UpdateWeapons(dt As Single)
+        Dim dmgMult As Single = GetDamageMultiplier()
+        Dim cdMult As Single = GetCooldownMultiplier()
+        Dim areaMult As Single = GetAreaMultiplier()
+
+        ' 1. Excalibur Slash / Victory Beam
+        Dim exLv As Integer = GetWeaponLevel(GameKeys.WeaponExcalibur)
+        Dim hasBeam As Boolean = _player.Evolutions.Contains(GameKeys.EvoVictoryBeam)
+        If exLv > 0 OrElse hasBeam Then
+            _slashTimer -= dt
+            If _slashTimer <= 0.0F Then
+                Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, If(hasBeam, 640.0F, 340.0F), False)
+                Dim angle As Single = If(target IsNot Nothing,
+                    MathF.Atan2(target.Y - _player.Y, target.X - _player.X),
+                    _player.AimAngle)
+
+                If hasBeam Then
+                    _slashTimer = 1.65F * cdMult
+                    Dim beamLength As Single = 620.0F * areaMult
+                    Dim beamWidth As Single = 54.0F * areaMult
+                    _projectiles.Add(New ProjectileEntity() With {
+                        .Kind = ProjectileKind.VictoryBeam,
+                        .X = _player.X,
+                        .Y = _player.Y,
+                        .Angle = angle,
+                        .Length = beamLength,
+                        .Width = beamWidth,
+                        .Damage = CInt(Math.Round(115.0F * dmgMult)),
+                        .Life = 0.38F,
+                        .MaxLife = 0.38F,
+                        .KnockbackForce = 160.0F,
+                        .ColorPrimary = Color.FromArgb(255, 224, 90),
+                        .ColorSecondary = Color.FromArgb(255, 250, 200)
+                    })
+                    _screenShakeTimer = Math.Max(_screenShakeTimer, 0.14F)
+                    SpawnParticles(_player.X + MathF.Cos(angle) * 28.0F, _player.Y + MathF.Sin(angle) * 28.0F, 12, Color.FromArgb(255, 230, 110), 210.0F)
+                Else
+                    _slashTimer = (1.25F - CSng(exLv - 1) * 0.10F) * cdMult
+                    Dim slashRadius As Single = (60.0F + CSng(exLv - 1) * 8.0F) * areaMult
+                    Dim slashDamage As Integer = CInt(Math.Round((28.0F + CSng(exLv - 1) * 10.0F) * dmgMult))
+
+                    _projectiles.Add(New ProjectileEntity() With {
+                        .Kind = ProjectileKind.SlashArc,
+                        .X = _player.X,
+                        .Y = _player.Y,
+                        .Angle = angle,
+                        .Radius = slashRadius,
+                        .Damage = slashDamage,
+                        .Life = 0.24F,
+                        .MaxLife = 0.24F,
+                        .KnockbackForce = 105.0F,
+                        .ColorPrimary = Color.FromArgb(248, 206, 78),
+                        .ColorSecondary = Color.FromArgb(255, 248, 198)
+                    })
+
+                    If exLv >= 5 Then
+                        _projectiles.Add(New ProjectileEntity() With {
+                            .Kind = ProjectileKind.SlashArc,
+                            .X = _player.X,
+                            .Y = _player.Y,
+                            .Angle = angle + MathF.PI,
+                            .Radius = slashRadius,
+                            .Damage = slashDamage,
+                            .Life = 0.24F,
+                            .MaxLife = 0.24F,
+                            .KnockbackForce = 105.0F,
+                            .ColorPrimary = Color.FromArgb(248, 206, 78),
+                            .ColorSecondary = Color.FromArgb(255, 248, 198)
+                        })
+                    End If
+                End If
+            End If
+        End If
+
+        ' 2. Mana Orb / Celestial Ring
+        UpdateManaOrbs(dt, dmgMult, areaMult)
+
+        ' 3. Partner Barrage / Unlimited Volley
+        Dim pbLv As Integer = GetWeaponLevel(GameKeys.WeaponPartnerBarrage)
+        Dim hasVolley As Boolean = _player.Evolutions.Contains(GameKeys.EvoUnlimitedVolley)
+        If pbLv > 0 OrElse hasVolley Then
+            _partnerTimer -= dt
+            If _partnerTimer <= 0.0F Then
+                If hasVolley Then
+                    Dim targets As List(Of EnemyEntity) = FindNearestEnemies(_partner.X, _partner.Y, 640.0F, 4)
+                    If targets.Count > 0 Then
+                        _partnerTimer = 0.28F * cdMult
+                        Dim volleyDmg As Integer = CInt(Math.Round(30.0F * dmgMult))
+                        For Each t As EnemyEntity In targets
+                            Dim ang As Single = MathF.Atan2(t.Y - _partner.Y, t.X - _partner.X)
+                            _projectiles.Add(New ProjectileEntity() With {
+                                .Kind = ProjectileKind.VolleyBolt,
+                                .X = _partner.X,
+                                .Y = _partner.Y,
+                                .VelX = MathF.Cos(ang) * 680.0F,
+                                .VelY = MathF.Sin(ang) * 680.0F,
+                                .Angle = ang,
+                                .Radius = 7.5F,
+                                .Damage = volleyDmg,
+                                .PierceLeft = 2,
+                                .Life = 1.6F,
+                                .MaxLife = 1.6F,
+                                .KnockbackForce = 65.0F,
+                                .ColorPrimary = Color.FromArgb(202, 145, 255),
+                                .ColorSecondary = Color.FromArgb(245, 228, 255)
+                            })
+                        Next
+                    Else
+                        _partnerTimer = 0.12F
+                    End If
+                Else
+                    Dim target As EnemyEntity = FindNearestEnemy(_partner.X, _partner.Y, 580.0F, False)
+                    If target IsNot Nothing Then
+                        _partnerTimer = (0.95F - CSng(pbLv - 1) * 0.11F) * cdMult
+                        Dim baseAngle As Single = MathF.Atan2(target.Y - _partner.Y, target.X - _partner.X)
+                        Dim boltCount As Integer = 1 + (pbLv \ 2)
+                        Dim spreadStep As Single = 0.14F
+                        Dim boltDmg As Integer = CInt(Math.Round((18.0F + CSng(pbLv - 1) * 6.0F) * dmgMult))
+                        Dim pierce As Integer = If(pbLv >= 5, 2, 1)
+
+                        For i As Integer = 0 To boltCount - 1
+                            Dim offset As Single = (CSng(i) - CSng(boltCount - 1) / 2.0F) * spreadStep
+                            Dim ang As Single = baseAngle + offset
+                            _projectiles.Add(New ProjectileEntity() With {
+                                .Kind = ProjectileKind.PartnerBolt,
+                                .X = _partner.X,
+                                .Y = _partner.Y,
+                                .VelX = MathF.Cos(ang) * 520.0F,
+                                .VelY = MathF.Sin(ang) * 520.0F,
+                                .Angle = ang,
+                                .Radius = 6.5F,
+                                .Damage = boltDmg,
+                                .PierceLeft = pierce,
+                                .Life = 1.8F,
+                                .MaxLife = 1.8F,
+                                .KnockbackForce = 50.0F,
+                                .ColorPrimary = Color.FromArgb(140, 215, 255),
+                                .ColorSecondary = Color.White
+                            })
+                        Next
+                    Else
+                        _partnerTimer = 0.12F
+                    End If
+                End If
+            End If
+        End If
+
+        ' 4. Command Nova / Grand Singularity
+        Dim novaLv As Integer = GetWeaponLevel(GameKeys.WeaponCommandNova)
+        Dim hasSingularity As Boolean = _player.Evolutions.Contains(GameKeys.EvoGrandSingularity)
+        If novaLv > 0 OrElse hasSingularity Then
+            _novaTimer -= dt
+            If _novaTimer <= 0.0F Then
+                If hasSingularity Then
+                    _novaTimer = 2.4F * cdMult
+                    _projectiles.Add(New ProjectileEntity() With {
+                        .Kind = ProjectileKind.NovaRing,
+                        .X = _player.X,
+                        .Y = _player.Y,
+                        .Length = 265.0F * areaMult,
+                        .Width = 18.0F,
+                        .Damage = CInt(Math.Round(88.0F * dmgMult)),
+                        .Life = 0.50F,
+                        .MaxLife = 0.50F,
+                        .KnockbackForce = 360.0F,
+                        .ColorPrimary = Color.FromArgb(255, 118, 72),
+                        .ColorSecondary = Color.FromArgb(255, 232, 165)
+                    })
+                    _screenShakeTimer = Math.Max(_screenShakeTimer, 0.16F)
+                Else
+                    _novaTimer = (3.2F - CSng(novaLv - 1) * 0.30F) * cdMult
+                    _projectiles.Add(New ProjectileEntity() With {
+                        .Kind = ProjectileKind.NovaRing,
+                        .X = _player.X,
+                        .Y = _player.Y,
+                        .Length = (118.0F + CSng(novaLv - 1) * 18.0F) * areaMult,
+                        .Width = 10.0F,
+                        .Damage = CInt(Math.Round((26.0F + CSng(novaLv - 1) * 10.0F) * dmgMult)),
+                        .Life = 0.36F,
+                        .MaxLife = 0.36F,
+                        .KnockbackForce = 145.0F,
+                        .ColorPrimary = Color.FromArgb(245, 130, 82),
+                        .ColorSecondary = Color.FromArgb(255, 215, 145)
+                    })
+                End If
+            End If
+        End If
+
+        ' 5. Homing Spear / Crimson Piercer
+        Dim spearLv As Integer = GetWeaponLevel(GameKeys.WeaponHomingSpear)
+        Dim hasPiercer As Boolean = _player.Evolutions.Contains(GameKeys.EvoCrimsonPiercer)
+        If spearLv > 0 OrElse hasPiercer Then
+            _spearTimer -= dt
+            If _spearTimer <= 0.0F Then
+                If hasPiercer Then
+                    _spearTimer = 0.95F * cdMult
+                    Dim dmg As Integer = CInt(Math.Round(72.0F * dmgMult))
+                    Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, 760.0F, True)
+                    Dim baseAngle As Single = If(target IsNot Nothing,
+                        MathF.Atan2(target.Y - _player.Y, target.X - _player.X),
+                        _player.AimAngle)
+
+                    For i As Integer = 0 To 1
+                        Dim ang As Single = baseAngle + If(i = 0, -0.18F, 0.18F)
+                        _projectiles.Add(New ProjectileEntity() With {
+                            .Kind = ProjectileKind.CrimsonPiercer,
+                            .X = _player.X,
+                            .Y = _player.Y,
+                            .VelX = MathF.Cos(ang) * 700.0F,
+                            .VelY = MathF.Sin(ang) * 700.0F,
+                            .Angle = ang,
+                            .Radius = 11.0F,
+                            .Length = 34.0F,
+                            .Damage = dmg,
+                            .PierceLeft = 6,
+                            .Life = 2.6F,
+                            .MaxLife = 2.6F,
+                            .HomingSpeed = 9.0F,
+                            .PrioritizeBoss = True,
+                            .KnockbackForce = 120.0F,
+                            .ColorPrimary = Color.FromArgb(255, 58, 86),
+                            .ColorSecondary = Color.FromArgb(255, 210, 215)
+                        })
+                    Next
+                Else
+                    _spearTimer = (1.65F - CSng(spearLv - 1) * 0.14F) * cdMult
+                    Dim count As Integer = 1 + ((spearLv - 1) \ 2)
+                    Dim dmg As Integer = CInt(Math.Round((24.0F + CSng(spearLv - 1) * 8.0F) * dmgMult))
+                    Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, 620.0F, False)
+                    Dim baseAngle As Single = If(target IsNot Nothing,
+                        MathF.Atan2(target.Y - _player.Y, target.X - _player.X),
+                        _player.AimAngle)
+
+                    For i As Integer = 0 To count - 1
+                        Dim offset As Single = (CSng(i) - CSng(count - 1) / 2.0F) * 0.25F
+                        Dim ang As Single = baseAngle + offset
+                        _projectiles.Add(New ProjectileEntity() With {
+                            .Kind = ProjectileKind.HomingSpear,
+                            .X = _player.X,
+                            .Y = _player.Y,
+                            .VelX = MathF.Cos(ang) * 440.0F,
+                            .VelY = MathF.Sin(ang) * 440.0F,
+                            .Angle = ang,
+                            .Radius = 9.0F,
+                            .Length = 26.0F,
+                            .Damage = dmg,
+                            .PierceLeft = 1,
+                            .Life = 2.4F,
+                            .MaxLife = 2.4F,
+                            .HomingSpeed = 5.5F,
+                            .PrioritizeBoss = False,
+                            .KnockbackForce = 75.0F,
+                            .ColorPrimary = Color.FromArgb(235, 92, 118),
+                            .ColorSecondary = Color.FromArgb(255, 228, 232)
+                        })
+                    Next
+                End If
+            End If
+        End If
+    End Sub
+
+    Private Sub GetManaOrbParams(ByRef orbCount As Integer, ByRef orbitRadius As Single, ByRef orbSpeed As Single, ByRef orbSize As Single, ByRef damage As Integer, ByRef rehitCooldown As Single, ByRef knockback As Single, dmgMult As Single, areaMult As Single)
+        Dim hasRing As Boolean = _player.Evolutions.Contains(GameKeys.EvoCelestialRing)
+        Dim lv As Integer = GetWeaponLevel(GameKeys.WeaponManaOrb)
+
+        If hasRing Then
+            orbCount = 8
+            orbitRadius = 122.0F * areaMult
+            orbSpeed = 5.4F
+            orbSize = 13.0F
+            damage = CInt(Math.Round(42.0F * dmgMult))
+            rehitCooldown = 0.22F
+            knockback = 130.0F
+        ElseIf lv > 0 Then
+            orbCount = 1 + lv
+            orbitRadius = (68.0F + CSng(lv - 1) * 7.0F) * areaMult
+            orbSpeed = 2.8F + CSng(lv - 1) * 0.35F
+            orbSize = 10.0F + CSng(lv)
+            damage = CInt(Math.Round((14.0F + CSng(lv - 1) * 6.0F) * dmgMult))
+            rehitCooldown = 0.42F
+            knockback = 55.0F
+        Else
+            orbCount = 0
+        End If
+    End Sub
+
+    Private Sub UpdateManaOrbs(dt As Single, dmgMult As Single, areaMult As Single)
+        If _orbHitCooldowns.Count > 0 Then
+            Dim keys As New List(Of Integer)(_orbHitCooldowns.Keys)
+            For Each id As Integer In keys
+                Dim remaining As Single = _orbHitCooldowns(id) - dt
+                If remaining <= 0.0F Then
+                    _orbHitCooldowns.Remove(id)
+                Else
+                    _orbHitCooldowns(id) = remaining
+                End If
+            Next
+        End If
+
+        Dim orbCount As Integer
+        Dim orbitRadius As Single
+        Dim orbSpeed As Single
+        Dim orbSize As Single
+        Dim damage As Integer
+        Dim rehitCd As Single
+        Dim knockback As Single
+        GetManaOrbParams(orbCount, orbitRadius, orbSpeed, orbSize, damage, rehitCd, knockback, dmgMult, areaMult)
+
+        If orbCount <= 0 Then
+            Return
+        End If
+
+        _manaOrbAngle += orbSpeed * dt
+        If _manaOrbAngle > MathF.PI * 2.0F Then
+            _manaOrbAngle -= MathF.PI * 2.0F
+        End If
+
+        For orbIndex As Integer = 0 To orbCount - 1
+            Dim ang As Single = _manaOrbAngle + CSng(orbIndex) * (MathF.PI * 2.0F / CSng(orbCount))
+            Dim ox As Single = _player.X + MathF.Cos(ang) * orbitRadius
+            Dim oy As Single = _player.Y + MathF.Sin(ang) * orbitRadius
+
+            For eIdx As Integer = _enemies.Count - 1 To 0 Step -1
+                Dim enemy As EnemyEntity = _enemies(eIdx)
+                If _orbHitCooldowns.ContainsKey(enemy.Id) Then
+                    Continue For
+                End If
+
+                Dim dx As Single = enemy.X - ox
+                Dim dy As Single = enemy.Y - oy
+                Dim hitDist As Single = orbSize + enemy.Radius
+                If dx * dx + dy * dy <= hitDist * hitDist Then
+                    _orbHitCooldowns(enemy.Id) = rehitCd
+                    Dim kbDirX As Single = enemy.X - _player.X
+                    Dim kbDirY As Single = enemy.Y - _player.Y
+                    Dim kbLen As Single = MathF.Sqrt(kbDirX * kbDirX + kbDirY * kbDirY)
+                    If kbLen > 0.001F Then
+                        kbDirX /= kbLen
+                        kbDirY /= kbLen
+                    End If
+                    DamageEnemy(enemy, eIdx, damage, kbDirX * knockback, kbDirY * knockback, _player.Evolutions.Contains(GameKeys.EvoCelestialRing))
+                End If
+            Next
+        Next
+    End Sub
+
+    Private Sub UpdateProjectiles(dt As Single)
+        For pIdx As Integer = _projectiles.Count - 1 To 0 Step -1
+            Dim proj As ProjectileEntity = _projectiles(pIdx)
+            proj.Life -= dt
+            If proj.Life <= 0.0F Then
+                _projectiles.RemoveAt(pIdx)
+                Continue For
+            End If
+
+            Select Case proj.Kind
+                Case ProjectileKind.SlashArc
+                    proj.X = _player.X
+                    proj.Y = _player.Y
+                    CheckSlashHits(proj)
+
+                Case ProjectileKind.VictoryBeam
+                    CheckBeamHits(proj)
+
+                Case ProjectileKind.NovaRing
+                    proj.X = _player.X
+                    proj.Y = _player.Y
+                    CheckNovaHits(proj)
+
+                Case ProjectileKind.HomingSpear, ProjectileKind.CrimsonPiercer
+                    Dim target As EnemyEntity = FindNearestEnemy(proj.X, proj.Y, 720.0F, proj.PrioritizeBoss, proj.HitEnemyIds)
+                    If target IsNot Nothing Then
+                        Dim desiredAngle As Single = MathF.Atan2(target.Y - proj.Y, target.X - proj.X)
+                        Dim angleDiff As Single = WrapAngle(desiredAngle - proj.Angle)
+                        Dim maxTurn As Single = proj.HomingSpeed * dt
+                        proj.Angle += Math.Clamp(angleDiff, -maxTurn, maxTurn)
+                        Dim speed As Single = MathF.Sqrt(proj.VelX * proj.VelX + proj.VelY * proj.VelY)
+                        proj.VelX = MathF.Cos(proj.Angle) * speed
+                        proj.VelY = MathF.Sin(proj.Angle) * speed
+                    End If
+                    proj.X += proj.VelX * dt
+                    proj.Y += proj.VelY * dt
+                    CheckLinearProjectileHits(proj, pIdx)
+
+                Case Else
+                    proj.X += proj.VelX * dt
+                    proj.Y += proj.VelY * dt
+                    CheckLinearProjectileHits(proj, pIdx)
+            End Select
+        Next
+    End Sub
+
+    Private Function WrapAngle(angle As Single) As Single
+        Dim a As Single = angle
+        While a > MathF.PI
+            a -= MathF.PI * 2.0F
+        End While
+        While a < -MathF.PI
+            a += MathF.PI * 2.0F
+        End While
+        Return a
+    End Function
+
+    Private Sub CheckSlashHits(proj As ProjectileEntity)
+        For eIdx As Integer = _enemies.Count - 1 To 0 Step -1
+            Dim enemy As EnemyEntity = _enemies(eIdx)
+            If proj.HitEnemyIds.Contains(enemy.Id) Then
+                Continue For
+            End If
+
+            Dim dx As Single = enemy.X - proj.X
+            Dim dy As Single = enemy.Y - proj.Y
+            Dim distSq As Single = dx * dx + dy * dy
+            Dim maxDist As Single = proj.Radius + enemy.Radius
+            If distSq <= maxDist * maxDist Then
+                Dim enemyAngle As Single = MathF.Atan2(dy, dx)
+                If MathF.Abs(WrapAngle(enemyAngle - proj.Angle)) <= 1.32F Then
+                    proj.HitEnemyIds.Add(enemy.Id)
+                    Dim dist As Single = MathF.Sqrt(Math.Max(0.001F, distSq))
+                    DamageEnemy(enemy, eIdx, proj.Damage, (dx / dist) * proj.KnockbackForce, (dy / dist) * proj.KnockbackForce, False)
+                End If
+            End If
+        Next
+    End Sub
+
+    Private Sub CheckBeamHits(proj As ProjectileEntity)
+        Dim x1 As Single = proj.X
+        Dim y1 As Single = proj.Y
+        Dim x2 As Single = proj.X + MathF.Cos(proj.Angle) * proj.Length
+        Dim y2 As Single = proj.Y + MathF.Sin(proj.Angle) * proj.Length
+        Dim halfWidth As Single = proj.Width * 0.5F
+
+        For eIdx As Integer = _enemies.Count - 1 To 0 Step -1
+            Dim enemy As EnemyEntity = _enemies(eIdx)
+            If proj.HitEnemyIds.Contains(enemy.Id) Then
+                Continue For
+            End If
+
+            Dim dist As Single = PointToSegmentDistance(enemy.X, enemy.Y, x1, y1, x2, y2)
+            If dist <= halfWidth + enemy.Radius Then
+                proj.HitEnemyIds.Add(enemy.Id)
+                DamageEnemy(enemy, eIdx, proj.Damage, MathF.Cos(proj.Angle) * proj.KnockbackForce, MathF.Sin(proj.Angle) * proj.KnockbackForce, True)
+            End If
+        Next
+    End Sub
+
+    Private Function PointToSegmentDistance(px As Single, py As Single, x1 As Single, y1 As Single, x2 As Single, y2 As Single) As Single
+        Dim dx As Single = x2 - x1
+        Dim dy As Single = y2 - y1
+        Dim lenSq As Single = dx * dx + dy * dy
+        If lenSq <= 0.0001F Then
+            Return MathF.Sqrt((px - x1) * (px - x1) + (py - y1) * (py - y1))
+        End If
+        Dim t As Single = Math.Clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0.0F, 1.0F)
+        Dim projX As Single = x1 + t * dx
+        Dim projY As Single = y1 + t * dy
+        Return MathF.Sqrt((px - projX) * (px - projX) + (py - projY) * (py - projY))
+    End Function
+
+    Private Sub CheckNovaHits(proj As ProjectileEntity)
+        Dim progress As Single = Math.Clamp(1.0F - (proj.Life / proj.MaxLife), 0.0F, 1.0F)
+        Dim currentRadius As Single = proj.Length * progress
+
+        For eIdx As Integer = _enemies.Count - 1 To 0 Step -1
+            Dim enemy As EnemyEntity = _enemies(eIdx)
+            If proj.HitEnemyIds.Contains(enemy.Id) Then
+                Continue For
+            End If
+
+            Dim dx As Single = enemy.X - proj.X
+            Dim dy As Single = enemy.Y - proj.Y
+            Dim distSq As Single = dx * dx + dy * dy
+            Dim hitDist As Single = currentRadius + enemy.Radius
+            If distSq <= hitDist * hitDist Then
+                proj.HitEnemyIds.Add(enemy.Id)
+                Dim dist As Single = MathF.Sqrt(Math.Max(0.001F, distSq))
+                DamageEnemy(enemy, eIdx, proj.Damage, (dx / dist) * proj.KnockbackForce, (dy / dist) * proj.KnockbackForce, proj.KnockbackForce > 200.0F)
+            End If
+        Next
+    End Sub
+
+    Private Sub CheckLinearProjectileHits(proj As ProjectileEntity, projIndex As Integer)
+        For eIdx As Integer = _enemies.Count - 1 To 0 Step -1
+            Dim enemy As EnemyEntity = _enemies(eIdx)
+            If proj.HitEnemyIds.Contains(enemy.Id) Then
+                Continue For
+            End If
+
+            Dim dx As Single = enemy.X - proj.X
+            Dim dy As Single = enemy.Y - proj.Y
+            Dim hitDist As Single = proj.Radius + enemy.Radius
+            If dx * dx + dy * dy <= hitDist * hitDist Then
+                proj.HitEnemyIds.Add(enemy.Id)
+                Dim kbX As Single = MathF.Cos(proj.Angle) * proj.KnockbackForce
+                Dim kbY As Single = MathF.Sin(proj.Angle) * proj.KnockbackForce
+                DamageEnemy(enemy, eIdx, proj.Damage, kbX, kbY, proj.Kind = ProjectileKind.CrimsonPiercer)
+
+                proj.PierceLeft -= 1
+                If proj.PierceLeft <= 0 Then
+                    _projectiles.RemoveAt(projIndex)
+                    Return
+                End If
+            End If
+        Next
+    End Sub
+
+    Private Sub AddDamageText(x As Single, y As Single, text As String, color As Color, isBig As Boolean, Optional life As Single = 0.65F)
+        If _damageTexts.Count >= MaxDamageTexts Then
+            _damageTexts.RemoveAt(0)
+        End If
+        _damageTexts.Add(New DamageTextEntity() With {
+            .X = x,
+            .Y = y,
+            .Text = text,
+            .Color = color,
+            .IsCritOrBig = isBig,
+            .Life = life,
+            .MaxLife = life
+        })
+    End Sub
+
+    Private Sub AddExpOrb(x As Single, y As Single, value As Integer, isHeal As Boolean)
+        If Not isHeal AndAlso _expOrbs.Count >= MaxExpOrbs Then
+            For i As Integer = 0 To _expOrbs.Count - 1
+                Dim existing As ExpOrbEntity = _expOrbs(i)
+                If Not existing.IsHeal AndAlso Not existing.IsMagnetized Then
+                    existing.Value += value
+                    Return
+                End If
+            Next
+            For i As Integer = 0 To _expOrbs.Count - 1
+                Dim existing As ExpOrbEntity = _expOrbs(i)
+                If Not existing.IsHeal Then
+                    existing.Value += value
+                    Return
+                End If
+            Next
+        End If
+
+        _expOrbs.Add(New ExpOrbEntity() With {
+            .X = x,
+            .Y = y,
+            .Value = value,
+            .IsHeal = isHeal,
+            .BobPhase = CSng(_rng.NextDouble() * 6.28)
+        })
+    End Sub
+
+    Private Sub DamageEnemy(enemy As EnemyEntity, enemyIndex As Integer, amount As Integer, kbX As Single, kbY As Single, isBig As Boolean)
+        enemy.HP -= amount
+        enemy.HitFlashTimer = 0.10F
+
+        Dim kbResist As Single = If(enemy.Kind = EnemyKind.Boss, 0.25F, If(enemy.Kind = EnemyKind.Tank, 0.55F, 1.0F))
+        enemy.KnockbackX += kbX * kbResist
+        enemy.KnockbackY += kbY * kbResist
+
+        AddDamageText(enemy.X + CSng(_rng.Next(-10, 11)), enemy.Y - enemy.Radius - 6.0F, amount.ToString(CultureInfo.InvariantCulture), If(isBig, Color.FromArgb(255, 225, 90), Color.White), isBig)
+
+        SpawnParticles(enemy.X, enemy.Y, If(isBig, 5, 2), If(isBig, Color.FromArgb(255, 215, 95), Color.FromArgb(185, 230, 255)), 125.0F)
+
+        If enemy.HP <= 0 Then
+            HandleEnemyDeath(enemy, enemyIndex)
+        End If
+    End Sub
+
+    Private Sub HandleEnemyDeath(enemy As EnemyEntity, enemyIndex As Integer)
+        _killCount += 1
+        _score += enemy.ScoreValue
+        _orbHitCooldowns.Remove(enemy.Id)
+
+        Dim burstColor As Color = If(enemy.Kind = EnemyKind.Boss, Color.FromArgb(255, 195, 75), Color.FromArgb(175, 115, 255))
+        SpawnParticles(enemy.X, enemy.Y, If(enemy.Kind = EnemyKind.Boss, 24, 7), burstColor, If(enemy.Kind = EnemyKind.Boss, 240.0F, 140.0F))
+
+        If enemy.Kind = EnemyKind.Boss Then
+            Dim perOrbExp As Integer = Math.Max(8, enemy.ExpValue \ 10)
+            For i As Integer = 1 To 12
+                Dim ang As Single = CSng(_rng.NextDouble() * Math.PI * 2.0)
+                Dim dist As Single = CSng(_rng.Next(12, 56))
+                AddExpOrb(enemy.X + MathF.Cos(ang) * dist, enemy.Y + MathF.Sin(ang) * dist, perOrbExp, False)
+            Next
+
+            For i As Integer = 1 To 2
+                Dim ang As Single = CSng(_rng.NextDouble() * Math.PI * 2.0)
+                AddExpOrb(enemy.X + MathF.Cos(ang) * 28.0F, enemy.Y + MathF.Sin(ang) * 28.0F, 25, True)
+            Next
+
+            AddDamageText(enemy.X, enemy.Y - 36.0F, "BOSS DEFEATED!", Color.FromArgb(255, 218, 82), True, 1.2F)
+        Else
+            AddExpOrb(enemy.X, enemy.Y, enemy.ExpValue, False)
+
+            If _rng.Next(100) < 6 Then
+                AddExpOrb(enemy.X + 10.0F, enemy.Y - 8.0F, 18, True)
+            End If
+        End If
+
+        _enemies.RemoveAt(enemyIndex)
+    End Sub
+
+    Private Sub UpdateEnemies(dt As Single)
+        Dim count As Integer = _enemies.Count
+        For i As Integer = 0 To count - 1
+            Dim e As EnemyEntity = _enemies(i)
+            If e.HitFlashTimer > 0.0F Then
+                e.HitFlashTimer = Math.Max(0.0F, e.HitFlashTimer - dt)
+            End If
+            e.WalkPhase += dt * 7.5F
+
+            Dim dx As Single = _player.X - e.X
+            Dim dy As Single = _player.Y - e.Y
+            Dim dist As Single = MathF.Sqrt(dx * dx + dy * dy)
+            If dist > 0.001F Then
+                e.X += (dx / dist) * e.Speed * dt
+                e.Y += (dy / dist) * e.Speed * dt
+                e.FacingLeft = (dx < 0.0F)
+            End If
+
+            If MathF.Abs(e.KnockbackX) > 1.0F OrElse MathF.Abs(e.KnockbackY) > 1.0F Then
+                e.X += e.KnockbackX * dt
+                e.Y += e.KnockbackY * dt
+                Dim decay As Single = MathF.Exp(-8.5F * dt)
+                e.KnockbackX *= decay
+                e.KnockbackY *= decay
+            End If
+        Next
+
+        ' Gentle separation with AABB early-out so enemies do not collapse onto one pixel
+        For i As Integer = 0 To count - 2
+            Dim a As EnemyEntity = _enemies(i)
+            For j As Integer = i + 1 To count - 1
+                Dim b As EnemyEntity = _enemies(j)
+                Dim minDist As Single = (a.Radius + b.Radius) * 0.78F
+                Dim dx As Single = b.X - a.X
+                If MathF.Abs(dx) >= minDist Then
+                    Continue For
+                End If
+                Dim dy As Single = b.Y - a.Y
+                If MathF.Abs(dy) >= minDist Then
+                    Continue For
+                End If
+                Dim distSq As Single = dx * dx + dy * dy
+                If distSq > 0.001F AndAlso distSq < minDist * minDist Then
+                    Dim d As Single = MathF.Sqrt(distSq)
+                    Dim push As Single = (minDist - d) * 0.45F
+                    Dim nx As Single = dx / d
+                    Dim ny As Single = dy / d
+                    a.X -= nx * push
+                    a.Y -= ny * push
+                    b.X += nx * push
+                    b.Y += ny * push
+                End If
+            Next
+        Next
+
+        ' Contact damage check against player (immune during Dash and brief InvulnTimer)
+        If _player.InvulnTimer <= 0.0F AndAlso _player.DashTimer <= 0.0F Then
+            For Each enemy As EnemyEntity In _enemies
+                Dim dx As Single = _player.X - enemy.X
+                Dim dy As Single = _player.Y - enemy.Y
+                Dim hitDist As Single = (_player.Radius * 0.85F) + enemy.Radius
+                If dx * dx + dy * dy <= hitDist * hitDist Then
+                    _player.HP = Math.Max(0, _player.HP - enemy.ContactDamage)
+                    _player.InvulnTimer = 0.65F
+                    _screenShakeTimer = 0.18F
+
+                    _damageTexts.Add(New DamageTextEntity() With {
+                        .X = _player.X,
+                        .Y = _player.Y - 26.0F,
+                        .Text = String.Format(CultureInfo.InvariantCulture, "-{0}", enemy.ContactDamage),
+                        .Color = Color.FromArgb(255, 85, 95),
+                        .IsCritOrBig = True
+                    })
+                    SpawnParticles(_player.X, _player.Y, 10, Color.FromArgb(255, 80, 95), 160.0F)
+
+                    If _player.HP <= 0 Then
+                        _isNewRecord = ScoreManager.TryUpdateHighScore(_score, _elapsedTime, _killCount, _highScore)
+                        _gameState = GameState.GameOver
+                        _pressedKeys.Clear()
+                    End If
+                    Exit For
+                End If
+            Next
+        End If
+    End Sub
+
+    Private Sub UpdateExpOrbs(dt As Single)
+        Dim magnetSq As Single = _player.MagnetRadius * _player.MagnetRadius
+
+        For i As Integer = _expOrbs.Count - 1 To 0 Step -1
+            Dim orb As ExpOrbEntity = _expOrbs(i)
+            orb.BobPhase += dt * 4.5F
+
+            Dim dx As Single = _player.X - orb.X
+            Dim dy As Single = _player.Y - orb.Y
+            Dim distSq As Single = dx * dx + dy * dy
+
+            If distSq <= magnetSq Then
+                orb.IsMagnetized = True
+            End If
+
+            If orb.IsMagnetized AndAlso distSq > 1.0F Then
+                Dim dist As Single = MathF.Sqrt(distSq)
+                orb.Speed = Math.Min(640.0F, orb.Speed + 520.0F * dt)
+                orb.X += (dx / dist) * orb.Speed * dt
+                orb.Y += (dy / dist) * orb.Speed * dt
+            End If
+
+            Dim pickupDist As Single = _player.Radius + 10.0F
+            If distSq <= pickupDist * pickupDist Then
+                If orb.IsHeal Then
+                    Dim beforeHp As Integer = _player.HP
+                    _player.HP = Math.Min(_player.MaxHP, _player.HP + orb.Value)
+                    Dim healed As Integer = _player.HP - beforeHp
+                    _damageTexts.Add(New DamageTextEntity() With {
+                        .X = _player.X,
+                        .Y = _player.Y - 24.0F,
+                        .Text = String.Format(CultureInfo.InvariantCulture, "+{0} HP", Math.Max(healed, orb.Value)),
+                        .Color = Color.FromArgb(95, 240, 145),
+                        .IsCritOrBig = False
+                    })
+                    SpawnParticles(_player.X, _player.Y, 6, Color.FromArgb(95, 240, 145), 100.0F)
+                Else
+                    _player.Exp += orb.Value
+                    _score += orb.Value
+                End If
+
+                _expOrbs.RemoveAt(i)
+            End If
+        Next
+
+        If _gameState = GameState.Playing AndAlso _player.Exp >= _player.ExpToNext Then
+            TriggerNextLevelUp()
+        End If
+    End Sub
+
+    Private Sub TriggerNextLevelUp()
+        _player.Exp -= _player.ExpToNext
+        _player.Level += 1
+        _player.ExpToNext = 14 + _player.Level * 10 + (_player.Level * _player.Level)
+
+        BuildUpgradeOptions()
+        _gameState = GameState.LevelUp
+        _pressedKeys.Clear()
+        _dashRequested = False
+    End Sub
+
+    Private Sub BuildUpgradeOptions()
+        _upgradeOptions.Clear()
+
+        Dim evoPool As New List(Of UpgradeOption)()
+        Dim normalPool As New List(Of UpgradeOption)()
+
+        ' Check eligible Noble Phantasm evolutions
+        For Each recipe As EvolutionRecipe In GameKeys.AllEvolutions
+            If _player.Evolutions.Contains(recipe.EvolutionKey) Then
+                Continue For
+            End If
+            If GetWeaponLevel(recipe.WeaponKey) >= MaxItemLevel AndAlso GetPassiveLevel(recipe.PassiveKey) >= 1 Then
+                evoPool.Add(New UpgradeOption() With {
+                    .Title = recipe.EvolutionKey,
+                    .Subtitle = String.Format(CultureInfo.InvariantCulture, "EVOLUTION  [{0} + {1}]", recipe.WeaponKey, recipe.PassiveKey),
+                    .Description = recipe.Description,
+                    .Kind = UpgradeKind.Evolution,
+                    .TargetKey = recipe.EvolutionKey,
+                    .NextLevel = 6,
+                    .AccentColor = recipe.AccentColor,
+                    .HasSynergyPartner = True,
+                    .SynergyHint = "NOBLE PHANTASM EVOLUTION"
+                })
+            End If
+        Next
+
+        ' Eligible Weapons (respecting 5-slot cap)
+        For Each weaponKey As String In GameKeys.AllWeapons
+            Dim recipe As EvolutionRecipe = GameKeys.FindEvolutionForWeapon(weaponKey)
+            If recipe IsNot Nothing AndAlso _player.Evolutions.Contains(recipe.EvolutionKey) Then
+                Continue For
+            End If
+
+            Dim currentLv As Integer = GetWeaponLevel(weaponKey)
+            Dim canAddNew As Boolean = (_player.Weapons.Count < MaxWeaponSlots)
+            If (currentLv > 0 AndAlso currentLv < MaxItemLevel) OrElse (currentLv = 0 AndAlso canAddNew) Then
+                Dim nextLv As Integer = currentLv + 1
+                Dim hasPartner As Boolean = (recipe IsNot Nothing AndAlso GetPassiveLevel(recipe.PassiveKey) >= 1)
+                Dim clue As String = If(recipe IsNot Nothing,
+                    String.Format(CultureInfo.InvariantCulture, "Evo: + {0} -> {1}{2}", recipe.PassiveKey, recipe.EvolutionKey, If(hasPartner, "  [OWNED]", "")),
+                    String.Empty)
+
+                normalPool.Add(New UpgradeOption() With {
+                    .Title = weaponKey,
+                    .Subtitle = If(currentLv = 0, "NEW WEAPON  [LV.1]", String.Format(CultureInfo.InvariantCulture, "WEAPON  [LV.{0} -> LV.{1}]", currentLv, nextLv)),
+                    .Description = GameKeys.GetItemDescription(weaponKey, nextLv),
+                    .Kind = UpgradeKind.Weapon,
+                    .TargetKey = weaponKey,
+                    .NextLevel = nextLv,
+                    .AccentColor = GameKeys.GetItemColor(weaponKey),
+                    .HasSynergyPartner = hasPartner,
+                    .SynergyHint = clue
+                })
+            End If
+        Next
+
+        ' Eligible Passives (respecting 5-slot cap)
+        For Each passiveKey As String In GameKeys.AllPassives
+            Dim currentLv As Integer = GetPassiveLevel(passiveKey)
+            Dim canAddNew As Boolean = (_player.Passives.Count < MaxPassiveSlots)
+            If (currentLv > 0 AndAlso currentLv < MaxItemLevel) OrElse (currentLv = 0 AndAlso canAddNew) Then
+                Dim nextLv As Integer = currentLv + 1
+                Dim recipe As EvolutionRecipe = GameKeys.FindEvolutionForPassive(passiveKey)
+                Dim hasPartner As Boolean = (recipe IsNot Nothing AndAlso GetWeaponLevel(recipe.WeaponKey) >= 1)
+                Dim clue As String = If(recipe IsNot Nothing,
+                    String.Format(CultureInfo.InvariantCulture, "Evo: + {0} -> {1}{2}", recipe.WeaponKey, recipe.EvolutionKey, If(hasPartner, "  [OWNED]", "")),
+                    String.Empty)
+
+                normalPool.Add(New UpgradeOption() With {
+                    .Title = passiveKey,
+                    .Subtitle = If(currentLv = 0, "NEW PASSIVE  [LV.1]", String.Format(CultureInfo.InvariantCulture, "PASSIVE  [LV.{0} -> LV.{1}]", currentLv, nextLv)),
+                    .Description = GameKeys.GetItemDescription(passiveKey, nextLv),
+                    .Kind = UpgradeKind.Passive,
+                    .TargetKey = passiveKey,
+                    .NextLevel = nextLv,
+                    .AccentColor = GameKeys.GetItemColor(passiveKey),
+                    .HasSynergyPartner = hasPartner,
+                    .SynergyHint = clue
+                })
+            End If
+        Next
+
+        ShuffleList(evoPool)
+        ShuffleList(normalPool)
+
+        For Each evoOpt As UpgradeOption In evoPool
+            If _upgradeOptions.Count < 3 Then
+                _upgradeOptions.Add(evoOpt)
+            End If
+        Next
+
+        For Each normOpt As UpgradeOption In normalPool
+            If _upgradeOptions.Count < 3 Then
+                _upgradeOptions.Add(normOpt)
+            End If
+        Next
+
+        While _upgradeOptions.Count < 3
+            If _upgradeOptions.Count = 0 OrElse (evoPool.Count = 0 AndAlso normalPool.Count = 0) Then
+                _upgradeOptions.Add(New UpgradeOption() With {
+                    .Title = GameKeys.ConsumableGoldenApple,
+                    .Subtitle = "CONSUMABLE  [MAXED BONUS]",
+                    .Description = GameKeys.GetItemDescription(GameKeys.ConsumableGoldenApple, 1),
+                    .Kind = UpgradeKind.Consumable,
+                    .TargetKey = GameKeys.ConsumableGoldenApple,
+                    .NextLevel = 1,
+                    .AccentColor = GameKeys.GetItemColor(GameKeys.ConsumableGoldenApple)
+                })
+            Else
+                Exit While
+            End If
+        End While
+    End Sub
+
+    Private Sub ShuffleList(Of T)(items As List(Of T))
+        For i As Integer = items.Count - 1 To 1 Step -1
+            Dim j As Integer = _rng.Next(i + 1)
+            Dim temp As T = items(i)
+            items(i) = items(j)
+            items(j) = temp
+        Next
+    End Sub
+
+    Private Sub ApplyUpgradeOption(opt As UpgradeOption)
+        Select Case opt.Kind
+            Case UpgradeKind.Weapon
+                _player.Weapons(opt.TargetKey) = opt.NextLevel
+            Case UpgradeKind.Passive
+                _player.Passives(opt.TargetKey) = opt.NextLevel
+            Case UpgradeKind.Evolution
+                _player.Evolutions.Add(opt.TargetKey)
+                SpawnParticles(_player.X, _player.Y, 24, opt.AccentColor, 220.0F)
+                _damageTexts.Add(New DamageTextEntity() With {
+                    .X = _player.X,
+                    .Y = _player.Y - 34.0F,
+                    .Text = opt.Title.ToUpperInvariant() & "!",
+                    .Color = opt.AccentColor,
+                    .IsCritOrBig = True,
+                    .Life = 1.2F,
+                    .MaxLife = 1.2F
+                })
+            Case UpgradeKind.Consumable
+                _player.HP = Math.Min(_player.MaxHP, _player.HP + 30)
+                _score += 500
+                _damageTexts.Add(New DamageTextEntity() With {
+                    .X = _player.X,
+                    .Y = _player.Y - 26.0F,
+                    .Text = "+30 HP  +500",
+                    .Color = Color.FromArgb(255, 220, 95),
+                    .IsCritOrBig = True
+                })
+        End Select
+
+        _upgradeOptions.Clear()
+        If _player.Exp >= _player.ExpToNext Then
+            TriggerNextLevelUp()
+        Else
+            _gameState = GameState.Playing
+        End If
+    End Sub
+
+    Private Sub SpawnParticles(x As Single, y As Single, count As Integer, color As Color, maxSpeed As Single)
+        For i As Integer = 1 To count
+            If _particles.Count >= MaxParticles Then
+                Exit For
+            End If
+            Dim ang As Single = CSng(_rng.NextDouble() * Math.PI * 2.0)
+            Dim spd As Single = CSng(0.35 + _rng.NextDouble() * 0.65) * maxSpeed
+            Dim life As Single = 0.22F + CSng(_rng.NextDouble() * 0.22)
+            _particles.Add(New ParticleEntity() With {
+                .X = x,
+                .Y = y,
+                .VelX = MathF.Cos(ang) * spd,
+                .VelY = MathF.Sin(ang) * spd,
+                .Size = 3.0F + CSng(_rng.NextDouble() * 3.5),
+                .Color = color,
+                .Life = life,
+                .MaxLife = life
+            })
+        Next
+    End Sub
+
+    Private Sub UpdateEffects(dt As Single)
+        For i As Integer = _afterimages.Count - 1 To 0 Step -1
+            _afterimages(i).Life -= dt
+            If _afterimages(i).Life <= 0.0F Then
+                _afterimages.RemoveAt(i)
+            End If
+        Next
+
+        For i As Integer = _particles.Count - 1 To 0 Step -1
+            Dim pt As ParticleEntity = _particles(i)
+            pt.Life -= dt
+            If pt.Life <= 0.0F Then
+                _particles.RemoveAt(i)
+            Else
+                pt.X += pt.VelX * dt
+                pt.Y += pt.VelY * dt
+                pt.VelX *= 0.94F
+                pt.VelY *= 0.94F
+            End If
+        Next
+
+        For i As Integer = _damageTexts.Count - 1 To 0 Step -1
+            Dim txt As DamageTextEntity = _damageTexts(i)
+            txt.Life -= dt
+            If txt.Life <= 0.0F Then
+                _damageTexts.RemoveAt(i)
+            Else
+                txt.Y += txt.VelY * dt
+                txt.VelY *= 0.93F
+            End If
+        Next
+    End Sub
+
+    Protected Overrides Sub OnPaint(e As PaintEventArgs)
+        MyBase.OnPaint(e)
+
+        Dim g As Graphics = e.Graphics
+        g.CompositingQuality = CompositingQuality.HighSpeed
+        g.InterpolationMode = InterpolationMode.Low
+        g.PixelOffsetMode = PixelOffsetMode.HighSpeed
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit
+
+        If _gameState = GameState.MainMenu Then
+            g.SmoothingMode = SmoothingMode.HighSpeed
+            DrawArena(g)
+            g.SmoothingMode = SmoothingMode.AntiAlias
+            DrawMainMenu(g)
+            Return
+        End If
+
+        Dim worldState As GraphicsState = g.Save()
+        If _screenShakeTimer > 0.0F AndAlso _gameState = GameState.Playing Then
+            Dim shakeX As Single = CSng(_rng.Next(-4, 5))
+            Dim shakeY As Single = CSng(_rng.Next(-4, 5))
+            g.TranslateTransform(shakeX, shakeY)
+        End If
+
+        g.SmoothingMode = SmoothingMode.HighSpeed
+        DrawArena(g)
+        DrawExpOrbs(g)
+        DrawDashTrail(g)
+        DrawEnemies(g)
+        DrawPartner(g)
+        DrawPlayer(g)
+        DrawParticles(g)
+
+        g.SmoothingMode = SmoothingMode.AntiAlias
+        DrawManaOrbs(g)
+        DrawProjectiles(g)
+        DrawDamageTexts(g)
+
+        g.Restore(worldState)
+
+        g.SmoothingMode = SmoothingMode.AntiAlias
+        DrawHud(g)
+
+        Select Case _gameState
+            Case GameState.LevelUp
+                DrawLevelUpOverlay(g)
+            Case GameState.Paused
+                DrawPauseOverlay(g)
+            Case GameState.GameOver
+                DrawGameOverOverlay(g)
+        End Select
+    End Sub
+
+    Private Sub EnsureArenaCache()
+        Dim width As Integer = Math.Max(1, ClientSize.Width)
+        Dim height As Integer = Math.Max(1, ClientSize.Height)
+
+        If _arenaCache IsNot Nothing AndAlso _arenaCache.Width = width AndAlso _arenaCache.Height = height Then
+            Return
+        End If
+
+        If _arenaCache IsNot Nothing Then
+            _arenaCache.Dispose()
+            _arenaCache = Nothing
+        End If
+
+        _arenaCache = New Bitmap(width, height, PixelFormat.Format32bppPArgb)
+        Using cg As Graphics = Graphics.FromImage(_arenaCache)
+            If AssetManager.BackgroundImage IsNot Nothing Then
+                cg.DrawImage(AssetManager.BackgroundImage, 0, 0, width, height)
+                Using veilBrush As New SolidBrush(Color.FromArgb(125, 10, 12, 20))
+                    cg.FillRectangle(veilBrush, 0, 0, width, height)
+                End Using
+            Else
+                Using bgBrush As New SolidBrush(Color.FromArgb(18, 20, 30))
+                    cg.FillRectangle(bgBrush, 0, 0, width, height)
+                End Using
+            End If
+
+            Dim gridAlpha As Integer = If(AssetManager.BackgroundImage IsNot Nothing, 34, 255)
+            Using minorPen As New Pen(Color.FromArgb(gridAlpha, 30, 34, 50), 1.0F),
+                  majorPen As New Pen(Color.FromArgb(gridAlpha, 44, 50, 74), 1.0F)
+
+                Dim colIndex As Integer = 0
+                For x As Integer = 0 To width Step GridCellSize
+                    Dim penToUse As Pen = If(colIndex Mod 4 = 0, majorPen, minorPen)
+                    cg.DrawLine(penToUse, x, 0, x, height)
+                    colIndex += 1
+                Next
+
+                Dim rowIndex As Integer = 0
+                For y As Integer = 0 To height Step GridCellSize
+                    Dim penToUse As Pen = If(rowIndex Mod 4 = 0, majorPen, minorPen)
+                    cg.DrawLine(penToUse, 0, y, width, y)
+                    rowIndex += 1
+                Next
+            End Using
+
+            Using borderPen As New Pen(Color.FromArgb(72, 82, 118), 2.0F)
+                cg.DrawRectangle(borderPen, 1.0F, 1.0F, CSng(Math.Max(1, width - 3)), CSng(Math.Max(1, height - 3)))
+            End Using
+        End Using
+    End Sub
+
+    Private Sub DrawArena(g As Graphics)
+        EnsureArenaCache()
+        If _arenaCache IsNot Nothing Then
+            g.DrawImageUnscaled(_arenaCache, 0, 0)
+        End If
+    End Sub
+
+    Private Sub DrawExpOrbs(g As Graphics)
+        If _expOrbs.Count = 0 Then
+            Return
+        End If
+
+        Dim diamond(3) As PointF
+        Using healGlowBrush As New SolidBrush(Color.FromArgb(75, 80, 245, 145)),
+              healCoreBrush As New SolidBrush(Color.FromArgb(90, 235, 138)),
+              whiteBrush As New SolidBrush(Color.White),
+              smallGlowBrush As New SolidBrush(Color.FromArgb(70, 88, 198, 255)),
+              smallCoreBrush As New SolidBrush(Color.FromArgb(88, 198, 255)),
+              largeGlowBrush As New SolidBrush(Color.FromArgb(70, 255, 208, 78)),
+              largeCoreBrush As New SolidBrush(Color.FromArgb(255, 208, 78))
+
+            For Each orb As ExpOrbEntity In _expOrbs
+                Dim bobY As Single = MathF.Sin(orb.BobPhase) * 2.0F
+                Dim cy As Single = orb.Y + bobY
+
+                If orb.IsHeal Then
+                    g.FillEllipse(healGlowBrush, orb.X - 10.0F, cy - 10.0F, 20.0F, 20.0F)
+                    g.FillEllipse(healCoreBrush, orb.X - 6.5F, cy - 6.5F, 13.0F, 13.0F)
+                    g.FillRectangle(whiteBrush, orb.X - 3.5F, cy - 1.2F, 7.0F, 2.4F)
+                    g.FillRectangle(whiteBrush, orb.X - 1.2F, cy - 3.5F, 2.4F, 7.0F)
+                Else
+                    Dim isLarge As Boolean = (orb.Value >= 15)
+                    Dim r As Single = If(isLarge, 7.0F, 5.2F)
+                    diamond(0) = New PointF(orb.X, cy - r)
+                    diamond(1) = New PointF(orb.X + r * 0.8F, cy)
+                    diamond(2) = New PointF(orb.X, cy + r)
+                    diamond(3) = New PointF(orb.X - r * 0.8F, cy)
+
+                    g.FillEllipse(If(isLarge, largeGlowBrush, smallGlowBrush), orb.X - r * 1.4F, cy - r * 1.4F, r * 2.8F, r * 2.8F)
+                    g.FillPolygon(If(isLarge, largeCoreBrush, smallCoreBrush), diamond)
+                End If
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawDashTrail(g As Graphics)
+        For Each ghost As DashAfterimage In _afterimages
+            Dim ratio As Single = Math.Clamp(ghost.Life / ghost.MaxLife, 0.0F, 1.0F)
+
+            If AssetManager.PlayerVariant IsNot Nothing Then
+                AssetManager.DrawSpriteVariant(g, AssetManager.PlayerVariant, ghost.X, ghost.Y, 54.0F, ghost.FacingLeft, False, 0.45F * ratio)
+            Else
+                Dim alphaFill As Integer = CInt(Math.Round(135.0F * ratio))
+                Dim alphaStreak As Integer = CInt(Math.Round(90.0F * ratio))
+
+                Dim savedState As GraphicsState = g.Save()
+                g.TranslateTransform(ghost.X, ghost.Y)
+                g.ScaleTransform(If(ghost.FacingLeft, -1.0F, 1.0F), 1.0F)
+
+                Using streakBrush As New SolidBrush(Color.FromArgb(alphaStreak, 95, 210, 255)),
+                      bodyBrush As New SolidBrush(Color.FromArgb(alphaFill, 80, 175, 255)),
+                      headBrush As New SolidBrush(Color.FromArgb(alphaFill, 175, 230, 255))
+                    g.FillEllipse(streakBrush, -24.0F, -10.0F, 34.0F, 26.0F)
+                    g.FillEllipse(bodyBrush, -11.0F, -1.0F, 22.0F, 19.0F)
+                    g.FillEllipse(headBrush, -13.0F, -22.0F, 26.0F, 24.0F)
+                End Using
+
+                g.Restore(savedState)
+            End If
+        Next
+    End Sub
+
+    Private Sub DrawManaOrbs(g As Graphics)
+        Dim orbCount As Integer
+        Dim orbitRadius As Single
+        Dim orbSpeed As Single
+        Dim orbSize As Single
+        Dim damage As Integer
+        Dim rehitCd As Single
+        Dim knockback As Single
+        GetManaOrbParams(orbCount, orbitRadius, orbSpeed, orbSize, damage, rehitCd, knockback, GetDamageMultiplier(), GetAreaMultiplier())
+
+        If orbCount <= 0 Then
+            Return
+        End If
+
+        Dim isCelestial As Boolean = _player.Evolutions.Contains(GameKeys.EvoCelestialRing)
+        If isCelestial Then
+            Using ringPen As New Pen(Color.FromArgb(95, 110, 228, 255), 3.0F)
+                g.DrawEllipse(ringPen, _player.X - orbitRadius, _player.Y - orbitRadius, orbitRadius * 2.0F, orbitRadius * 2.0F)
+            End Using
+        Else
+            Using ringPen As New Pen(Color.FromArgb(35, 95, 195, 255), 1.2F)
+                g.DrawEllipse(ringPen, _player.X - orbitRadius, _player.Y - orbitRadius, orbitRadius * 2.0F, orbitRadius * 2.0F)
+            End Using
+        End If
+
+        Dim outerColor As Color = If(isCelestial, Color.FromArgb(115, 232, 255), Color.FromArgb(88, 175, 255))
+        Using glowBrush As New SolidBrush(Color.FromArgb(85, outerColor)),
+              coreBrush As New SolidBrush(outerColor),
+              centerBrush As New SolidBrush(Color.White)
+            For i As Integer = 0 To orbCount - 1
+                Dim ang As Single = _manaOrbAngle + CSng(i) * (MathF.PI * 2.0F / CSng(orbCount))
+                Dim ox As Single = _player.X + MathF.Cos(ang) * orbitRadius
+                Dim oy As Single = _player.Y + MathF.Sin(ang) * orbitRadius
+
+                g.FillEllipse(glowBrush, ox - orbSize * 1.45F, oy - orbSize * 1.45F, orbSize * 2.9F, orbSize * 2.9F)
+                g.FillEllipse(coreBrush, ox - orbSize, oy - orbSize, orbSize * 2.0F, orbSize * 2.0F)
+                g.FillEllipse(centerBrush, ox - orbSize * 0.42F, oy - orbSize * 0.42F, orbSize * 0.84F, orbSize * 0.84F)
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawEnemies(g As Graphics)
+        If _enemies.Count = 0 Then
+            Return
+        End If
+
+        Using shadowBrush As New SolidBrush(Color.FromArgb(110, 6, 8, 14)),
+              normalRingPen As New Pen(Color.FromArgb(175, 220, 75, 100), 1.8F),
+              fastRingPen As New Pen(Color.FromArgb(200, 245, 145, 55), 1.8F),
+              tankRingPen As New Pen(Color.FromArgb(215, 165, 95, 245), 2.6F),
+              bossRingPen As New Pen(Color.FromArgb(235, 255, 70, 105), 3.2F),
+              bossGoldPen As New Pen(Color.FromArgb(200, 255, 212, 85), 2.0F),
+              hpTrackBrush As New SolidBrush(Color.FromArgb(180, 20, 24, 34)),
+              hpFillBrush As New SolidBrush(Color.FromArgb(230, 74, 88))
+
+            For Each enemy As EnemyEntity In _enemies
+                Dim bob As Single = MathF.Sin(enemy.WalkPhase) * 2.0F
+                Dim isFlashing As Boolean = (enemy.HitFlashTimer > 0.0F)
+
+                Dim ringPen As Pen
+                Select Case enemy.Kind
+                    Case EnemyKind.Fast : ringPen = fastRingPen
+                    Case EnemyKind.Tank : ringPen = tankRingPen
+                    Case EnemyKind.Boss : ringPen = bossRingPen
+                    Case Else : ringPen = normalRingPen
+                End Select
+
+                Dim shadowRect As New RectangleF(enemy.X - enemy.Radius * 0.9F, enemy.Y + enemy.Radius * 0.45F, enemy.Radius * 1.8F, enemy.Radius * 0.62F)
+                g.FillEllipse(shadowBrush, shadowRect)
+                g.DrawEllipse(ringPen, shadowRect)
+                If enemy.Kind = EnemyKind.Boss Then
+                    g.DrawEllipse(bossGoldPen, enemy.X - enemy.Radius * 1.15F, enemy.Y + enemy.Radius * 0.35F, enemy.Radius * 2.3F, enemy.Radius * 0.85F)
+                End If
+
+                Dim spriteVar As SpriteVariant = If(enemy.Kind = EnemyKind.Boss,
+                    AssetManager.SessionBossVariant,
+                    AssetManager.GetEnemyVariant(enemy.SpriteIndex))
+
+                If spriteVar IsNot Nothing Then
+                    Dim targetH As Single
+                    Select Case enemy.Kind
+                        Case EnemyKind.Fast : targetH = 36.0F
+                        Case EnemyKind.Tank : targetH = 60.0F
+                        Case EnemyKind.Boss : targetH = 98.0F
+                        Case Else : targetH = 44.0F
+                    End Select
+                    AssetManager.DrawSpriteVariant(g, spriteVar, enemy.X, enemy.Y + bob - targetH * 0.08F, targetH, enemy.FacingLeft, isFlashing)
+                Else
+                    Dim savedState As GraphicsState = g.Save()
+                    g.TranslateTransform(enemy.X, enemy.Y + bob)
+                    g.ScaleTransform(If(enemy.FacingLeft, -1.0F, 1.0F), 1.0F)
+
+                    Select Case enemy.Kind
+                        Case EnemyKind.Fast
+                            Dim bodyCol As Color = If(isFlashing, Color.White, Color.FromArgb(238, 128, 62))
+                            Dim pts As PointF() = {
+                                New PointF(enemy.Radius, 0.0F),
+                                New PointF(-enemy.Radius * 0.7F, -enemy.Radius * 0.85F),
+                                New PointF(-enemy.Radius * 0.35F, 0.0F),
+                                New PointF(-enemy.Radius * 0.7F, enemy.Radius * 0.85F)
+                            }
+                            Using bodyBrush As New SolidBrush(bodyCol),
+                                  outlinePen As New Pen(Color.FromArgb(24, 18, 28), 1.5F),
+                                  eyeBrush As New SolidBrush(Color.FromArgb(255, 245, 130))
+                                g.FillPolygon(bodyBrush, pts)
+                                g.DrawPolygon(outlinePen, pts)
+                                g.FillEllipse(eyeBrush, 2.0F, -3.5F, 4.0F, 4.0F)
+                            End Using
+
+                        Case EnemyKind.Tank
+                            Dim bodyCol As Color = If(isFlashing, Color.White, Color.FromArgb(128, 86, 178))
+                            Dim r As Single = enemy.Radius
+                            Using bodyBrush As New SolidBrush(bodyCol),
+                                  armorBrush As New SolidBrush(If(isFlashing, Color.White, Color.FromArgb(84, 58, 126))),
+                                  outlinePen As New Pen(Color.FromArgb(22, 18, 32), 2.0F),
+                                  eyeBrush As New SolidBrush(Color.FromArgb(255, 110, 125))
+                                g.FillEllipse(bodyBrush, -r, -r * 0.9F, r * 2.0F, r * 1.8F)
+                                g.DrawEllipse(outlinePen, -r, -r * 0.9F, r * 2.0F, r * 1.8F)
+                                g.FillRectangle(armorBrush, -r * 0.65F, -r * 0.45F, r * 1.3F, r * 0.55F)
+                                g.FillEllipse(eyeBrush, 2.0F, -5.0F, 5.5F, 5.5F)
+                            End Using
+
+                        Case EnemyKind.Boss
+                            Dim r As Single = enemy.Radius
+                            Dim auraColor As Color = If(isFlashing, Color.White, Color.FromArgb(225, 58, 92))
+                            Using auraPen As New Pen(Color.FromArgb(150, auraColor), 3.0F),
+                                  cloakBrush As New SolidBrush(If(isFlashing, Color.White, Color.FromArgb(52, 26, 62))),
+                                  trimBrush As New SolidBrush(If(isFlashing, Color.White, Color.FromArgb(232, 68, 104))),
+                                  headBrush As New SolidBrush(If(isFlashing, Color.White, Color.FromArgb(224, 196, 210))),
+                                  hairBrush As New SolidBrush(If(isFlashing, Color.White, Color.FromArgb(34, 24, 46))),
+                                  eyeBrush As New SolidBrush(Color.FromArgb(255, 210, 75)),
+                                  outlinePen As New Pen(Color.FromArgb(24, 12, 26), 2.0F)
+                                g.DrawEllipse(auraPen, -r * 1.15F, -r * 1.15F, r * 2.3F, r * 2.3F)
+                                Dim cloakPts As PointF() = {
+                                    New PointF(-12.0F, -4.0F),
+                                    New PointF(12.0F, -4.0F),
+                                    New PointF(20.0F, 24.0F),
+                                    New PointF(-20.0F, 24.0F)
+                                }
+                                g.FillPolygon(cloakBrush, cloakPts)
+                                g.DrawPolygon(outlinePen, cloakPts)
+                                g.FillRectangle(trimBrush, -16.0F, 18.0F, 32.0F, 4.0F)
+                                g.FillEllipse(headBrush, -15.0F, -29.0F, 30.0F, 27.0F)
+                                g.DrawEllipse(outlinePen, -15.0F, -29.0F, 30.0F, 27.0F)
+                                g.FillPie(hairBrush, -16.5F, -31.0F, 33.0F, 22.0F, 180.0F, 180.0F)
+                                g.FillEllipse(eyeBrush, -1.0F, -17.0F, 5.2F, 5.2F)
+                                g.FillEllipse(eyeBrush, 7.5F, -17.0F, 5.2F, 5.2F)
+                            End Using
+
+                        Case Else
+                            Dim bodyCol As Color = If(isFlashing, Color.White, Color.FromArgb(206, 70, 96))
+                            Dim r As Single = enemy.Radius
+                            Using bodyBrush As New SolidBrush(bodyCol),
+                                  outlinePen As New Pen(Color.FromArgb(26, 18, 28), 1.6F),
+                                  eyeBrush As New SolidBrush(Color.FromArgb(255, 225, 115))
+                                g.FillEllipse(bodyBrush, -r * 0.9F, -r * 0.9F, r * 1.8F, r * 1.8F)
+                                g.DrawEllipse(outlinePen, -r * 0.9F, -r * 0.9F, r * 1.8F, r * 1.8F)
+                                g.FillEllipse(eyeBrush, 1.0F, -4.0F, 4.2F, 4.5F)
+                                g.FillEllipse(eyeBrush, 7.0F, -4.0F, 4.2F, 4.5F)
+                            End Using
+                    End Select
+
+                    g.Restore(savedState)
+                End If
+
+                ' Mini HP bar for damaged non-boss enemies
+                If enemy.Kind <> EnemyKind.Boss AndAlso enemy.HP < enemy.MaxHP Then
+                    Dim barW As Single = enemy.Radius * 1.7F
+                    Dim barX As Single = enemy.X - barW * 0.5F
+                    Dim barY As Single = enemy.Y - enemy.Radius - 12.0F
+                    Dim ratio As Single = Math.Clamp(CSng(enemy.HP) / CSng(enemy.MaxHP), 0.0F, 1.0F)
+
+                    g.FillRectangle(hpTrackBrush, barX, barY, barW, 4.0F)
+                    If ratio > 0.0F Then
+                        g.FillRectangle(hpFillBrush, barX, barY, barW * ratio, 4.0F)
+                    End If
+                End If
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawPartner(g As Graphics)
+        Dim bob As Single = MathF.Sin(_partner.BobPhase) * 2.5F
+
+        Using shadowBrush As New SolidBrush(Color.FromArgb(95, 8, 10, 18)),
+              auraPen As New Pen(Color.FromArgb(120, 185, 138, 255), 1.5F)
+            g.FillEllipse(shadowBrush, _partner.X - 10.0F, _partner.Y + 11.0F, 20.0F, 7.0F)
+            g.DrawEllipse(auraPen, _partner.X - 11.0F, _partner.Y + 10.5F, 22.0F, 8.0F)
+        End Using
+
+        If AssetManager.PartnerVariant IsNot Nothing Then
+            AssetManager.DrawSpriteVariant(g, AssetManager.PartnerVariant, _partner.X, _partner.Y + bob - 4.0F, 40.0F, _partner.FacingLeft)
+        Else
+            DrawFallbackPartnerChibi(g, _partner.X, _partner.Y + bob, _partner.FacingLeft)
+        End If
+    End Sub
+
+    Private Sub DrawFallbackPartnerChibi(g As Graphics, x As Single, y As Single, facingLeft As Boolean)
+        Dim savedState As GraphicsState = g.Save()
+        g.TranslateTransform(x, y)
+        g.ScaleTransform(If(facingLeft, -1.0F, 1.0F), 1.0F)
+
+        Using auraPen As New Pen(Color.FromArgb(130, 185, 138, 255), 1.8F),
+              cloakBrush As New SolidBrush(Color.FromArgb(128, 86, 202)),
+              trimBrush As New SolidBrush(Color.FromArgb(228, 232, 248)),
+              skinBrush As New SolidBrush(Color.FromArgb(255, 228, 212)),
+              hairBrush As New SolidBrush(Color.FromArgb(204, 182, 242)),
+              eyeBrush As New SolidBrush(Color.FromArgb(128, 224, 255)),
+              outlinePen As New Pen(Color.FromArgb(28, 24, 42), 1.4F)
+            g.DrawEllipse(auraPen, -16.0F, -19.0F, 32.0F, 34.0F)
+
+            Dim robePts As PointF() = {
+                New PointF(-6.5F, -1.5F),
+                New PointF(6.5F, -1.5F),
+                New PointF(9.5F, 11.0F),
+                New PointF(-9.5F, 11.0F)
+            }
+            g.FillPolygon(cloakBrush, robePts)
+            g.FillRectangle(trimBrush, -4.0F, -0.5F, 8.0F, 10.0F)
+            g.DrawPolygon(outlinePen, robePts)
+
+            g.FillEllipse(skinBrush, -9.5F, -17.5F, 19.0F, 18.0F)
+            g.DrawEllipse(outlinePen, -9.5F, -17.5F, 19.0F, 18.0F)
+            g.FillPie(hairBrush, -10.5F, -19.0F, 21.0F, 14.0F, 180.0F, 180.0F)
+            g.FillEllipse(eyeBrush, -1.0F, -10.5F, 3.3F, 4.0F)
+            g.FillEllipse(eyeBrush, 4.5F, -10.5F, 3.3F, 4.0F)
+        End Using
+
+        g.Restore(savedState)
+    End Sub
+
+    Private Sub DrawPlayer(g As Graphics)
+        ' Blink subtly during invulnerability frames
+        Dim invulnFlash As Boolean = (_player.InvulnTimer > 0.0F AndAlso (CInt(Math.Floor(_player.InvulnTimer * 18.0F)) Mod 2 = 0))
+        If invulnFlash Then
+            Using shieldPen As New Pen(Color.FromArgb(150, 255, 120, 120), 2.0F)
+                g.DrawEllipse(shieldPen, _player.X - 24.0F, _player.Y - 24.0F, 48.0F, 48.0F)
+            End Using
+        End If
+
+        Dim walkBob As Single = If(_isMoving AndAlso _player.DashTimer <= 0.0F, MathF.Sin(_walkAnimTime) * 2.2F, 0.0F)
+        Dim shadowScale As Single = If(_player.DashTimer > 0.0F, 1.15F, 1.0F)
+
+        Using shadowBrush As New SolidBrush(Color.FromArgb(115, 6, 8, 14))
+            Dim sw As Single = 30.0F * shadowScale
+            Dim sh As Single = 10.0F * shadowScale
+            g.FillEllipse(shadowBrush, _player.X - sw / 2.0F, _player.Y + 14.0F, sw, sh)
+        End Using
+
+        If _player.DashTimer > 0.0F Then
+            Using auraPen As New Pen(Color.FromArgb(180, 110, 225, 255), 2.5F)
+                g.DrawEllipse(auraPen, _player.X - 24.0F, _player.Y - 24.0F, 48.0F, 48.0F)
+            End Using
+        End If
+
+        If AssetManager.PlayerVariant IsNot Nothing Then
+            AssetManager.DrawSpriteVariant(g, AssetManager.PlayerVariant, _player.X, _player.Y + walkBob - 6.0F, 54.0F, _player.FacingLeft, invulnFlash)
+        Else
+            Dim footStride As Single = If(_isMoving AndAlso _player.DashTimer <= 0.0F, MathF.Sin(_walkAnimTime) * 3.0F, 0.0F)
+            DrawFallbackPlayerChibi(g, _player.X, _player.Y + walkBob, _player.FacingLeft, footStride)
+        End If
+    End Sub
+
+    Private Sub DrawFallbackPlayerChibi(g As Graphics, x As Single, y As Single, facingLeft As Boolean, footStride As Single)
+        Dim savedState As GraphicsState = g.Save()
+        g.TranslateTransform(x, y)
+        g.ScaleTransform(If(facingLeft, -1.0F, 1.0F), 1.0F)
+
+        Using bootBrush As New SolidBrush(Color.FromArgb(52, 62, 92)),
+              outlinePen As New Pen(Color.FromArgb(20, 24, 36), 1.6F)
+            g.FillEllipse(bootBrush, -9.0F + footStride, 13.0F, 8.0F, 5.5F)
+            g.DrawEllipse(outlinePen, -9.0F + footStride, 13.0F, 8.0F, 5.5F)
+            g.FillEllipse(bootBrush, 1.5F - footStride, 13.0F, 8.0F, 5.5F)
+            g.DrawEllipse(outlinePen, 1.5F - footStride, 13.0F, 8.0F, 5.5F)
+        End Using
+
+        Using bladeBrush As New SolidBrush(Color.FromArgb(218, 228, 242)),
+              hiltBrush As New SolidBrush(Color.FromArgb(230, 185, 70)),
+              outlinePen As New Pen(Color.FromArgb(28, 34, 52), 1.3F)
+            Dim bladePoints As PointF() = {
+                New PointF(11.0F, 5.0F),
+                New PointF(24.0F, -7.0F),
+                New PointF(26.0F, -4.0F),
+                New PointF(13.0F, 8.0F)
+            }
+            g.FillPolygon(bladeBrush, bladePoints)
+            g.DrawPolygon(outlinePen, bladePoints)
+            g.FillRectangle(hiltBrush, 8.5F, 4.0F, 6.0F, 3.5F)
+        End Using
+
+        Using skirtBrush As New SolidBrush(Color.FromArgb(44, 96, 198)),
+              apronBrush As New SolidBrush(Color.FromArgb(238, 242, 250)),
+              trimBrush As New SolidBrush(Color.FromArgb(232, 190, 78)),
+              outlinePen As New Pen(Color.FromArgb(20, 24, 38), 1.6F)
+            Dim bodyPoints As PointF() = {
+                New PointF(-8.0F, -2.0F),
+                New PointF(8.0F, -2.0F),
+                New PointF(12.5F, 14.5F),
+                New PointF(-12.5F, 14.5F)
+            }
+            g.FillPolygon(skirtBrush, bodyPoints)
+            g.FillRectangle(apronBrush, -5.0F, -1.0F, 10.0F, 14.5F)
+            g.FillRectangle(trimBrush, -11.5F, 12.0F, 23.0F, 2.2F)
+            g.DrawPolygon(outlinePen, bodyPoints)
+        End Using
+
+        Using skinBrush As New SolidBrush(Color.FromArgb(255, 224, 196)),
+              hairBrush As New SolidBrush(Color.FromArgb(242, 200, 88)),
+              hairShadeBrush As New SolidBrush(Color.FromArgb(216, 168, 56)),
+              eyeBrush As New SolidBrush(Color.FromArgb(42, 168, 120)),
+              ribbonBrush As New SolidBrush(Color.FromArgb(46, 98, 204)),
+              outlinePen As New Pen(Color.FromArgb(26, 26, 38), 1.6F)
+            g.FillEllipse(hairShadeBrush, -14.5F, -20.0F, 10.0F, 12.0F)
+            g.DrawEllipse(outlinePen, -14.5F, -20.0F, 10.0F, 12.0F)
+            g.FillRectangle(ribbonBrush, -12.0F, -17.0F, 4.5F, 6.0F)
+
+            g.FillEllipse(skinBrush, -12.0F, -23.0F, 25.0F, 23.0F)
+            g.DrawEllipse(outlinePen, -12.0F, -23.0F, 25.0F, 23.0F)
+
+            g.FillPie(hairBrush, -13.0F, -24.5F, 27.0F, 18.0F, 185.0F, 170.0F)
+            Dim bangPoints As PointF() = {
+                New PointF(-10.0F, -16.0F),
+                New PointF(-4.0F, -10.5F),
+                New PointF(1.0F, -15.5F),
+                New PointF(6.5F, -10.0F),
+                New PointF(11.5F, -16.0F),
+                New PointF(11.5F, -20.0F),
+                New PointF(-10.0F, -20.0F)
+            }
+            g.FillPolygon(hairBrush, bangPoints)
+            g.DrawArc(outlinePen, -13.0F, -24.5F, 27.0F, 18.0F, 185.0F, 170.0F)
+
+            Using ahogePen As New Pen(Color.FromArgb(242, 200, 88), 2.6F)
+                ahogePen.StartCap = LineCap.Round
+                ahogePen.EndCap = LineCap.Round
+                g.DrawBezier(ahogePen, 0.0F, -23.5F, -2.0F, -31.0F, 5.0F, -32.0F, 7.0F, -27.0F)
+            End Using
+
+            g.FillEllipse(eyeBrush, -1.5F, -13.5F, 4.2F, 5.2F)
+            g.FillEllipse(eyeBrush, 5.5F, -13.5F, 4.2F, 5.2F)
+
+            Using shineBrush As New SolidBrush(Color.White)
+                g.FillEllipse(shineBrush, -0.5F, -12.8F, 1.7F, 1.7F)
+                g.FillEllipse(shineBrush, 6.5F, -12.8F, 1.7F, 1.7F)
+            End Using
+        End Using
+
+        g.Restore(savedState)
+    End Sub
+
+    Private Sub DrawProjectiles(g As Graphics)
+        For Each proj As ProjectileEntity In _projectiles
+            Dim lifeRatio As Single = Math.Clamp(proj.Life / proj.MaxLife, 0.0F, 1.0F)
+            Dim alpha As Integer = CInt(Math.Round(255.0F * lifeRatio))
+
+            Select Case proj.Kind
+                Case ProjectileKind.SlashArc
+                    Dim degCenter As Single = proj.Angle * (180.0F / MathF.PI)
+                    Dim rect As New RectangleF(proj.X - proj.Radius, proj.Y - proj.Radius, proj.Radius * 2.0F, proj.Radius * 2.0F)
+                    Using outerPen As New Pen(Color.FromArgb(CInt(alpha * 0.7F), proj.ColorPrimary), 14.0F),
+                          innerPen As New Pen(Color.FromArgb(alpha, proj.ColorSecondary), 5.0F)
+                        outerPen.StartCap = LineCap.Round
+                        outerPen.EndCap = LineCap.Round
+                        innerPen.StartCap = LineCap.Round
+                        innerPen.EndCap = LineCap.Round
+                        g.DrawArc(outerPen, rect, degCenter - 68.0F, 136.0F)
+                        g.DrawArc(innerPen, rect, degCenter - 60.0F, 120.0F)
+                    End Using
+
+                Case ProjectileKind.VictoryBeam
+                    Dim savedState As GraphicsState = g.Save()
+                    g.TranslateTransform(proj.X, proj.Y)
+                    g.RotateTransform(proj.Angle * (180.0F / MathF.PI))
+                    Dim beamWidth As Single = proj.Width * (0.6F + 0.4F * lifeRatio)
+                    Using outerBrush As New SolidBrush(Color.FromArgb(CInt(alpha * 0.55F), proj.ColorPrimary)),
+                          coreBrush As New SolidBrush(Color.FromArgb(alpha, proj.ColorSecondary)),
+                          flareBrush As New SolidBrush(Color.FromArgb(alpha, 255, 250, 210))
+                        g.FillRectangle(outerBrush, 0.0F, -beamWidth * 0.5F, proj.Length, beamWidth)
+                        g.FillRectangle(coreBrush, 0.0F, -beamWidth * 0.24F, proj.Length, beamWidth * 0.48F)
+                        g.FillEllipse(flareBrush, -16.0F, -beamWidth * 0.6F, 36.0F, beamWidth * 1.2F)
+                    End Using
+                    g.Restore(savedState)
+
+                Case ProjectileKind.NovaRing
+                    Dim currentRadius As Single = Math.Max(4.0F, proj.Length * (1.0F - lifeRatio))
+                    Using fillBrush As New SolidBrush(Color.FromArgb(CInt(alpha * 0.22F), proj.ColorPrimary)),
+                          ringPen As New Pen(Color.FromArgb(alpha, proj.ColorSecondary), Math.Max(2.0F, proj.Width * lifeRatio))
+                        g.FillEllipse(fillBrush, proj.X - currentRadius, proj.Y - currentRadius, currentRadius * 2.0F, currentRadius * 2.0F)
+                        g.DrawEllipse(ringPen, proj.X - currentRadius, proj.Y - currentRadius, currentRadius * 2.0F, currentRadius * 2.0F)
+                    End Using
+
+                Case ProjectileKind.HomingSpear, ProjectileKind.CrimsonPiercer
+                    Dim savedState As GraphicsState = g.Save()
+                    g.TranslateTransform(proj.X, proj.Y)
+                    g.RotateTransform(proj.Angle * (180.0F / MathF.PI))
+                    Dim len As Single = proj.Length
+                    Dim halfH As Single = If(proj.Kind = ProjectileKind.CrimsonPiercer, 6.5F, 4.5F)
+                    Dim spearPts As PointF() = {
+                        New PointF(len * 0.6F, 0.0F),
+                        New PointF(-len * 0.4F, -halfH),
+                        New PointF(-len * 0.22F, 0.0F),
+                        New PointF(-len * 0.4F, halfH)
+                    }
+                    Using glowPen As New Pen(Color.FromArgb(115, proj.ColorPrimary), 5.0F),
+                          spearBrush As New SolidBrush(proj.ColorPrimary),
+                          corePen As New Pen(proj.ColorSecondary, 1.8F)
+                        g.DrawLine(glowPen, -len * 0.85F, 0.0F, 0.0F, 0.0F)
+                        g.FillPolygon(spearBrush, spearPts)
+                        g.DrawLine(corePen, -len * 0.25F, 0.0F, len * 0.5F, 0.0F)
+                    End Using
+                    g.Restore(savedState)
+
+                Case Else
+                    Using glowBrush As New SolidBrush(Color.FromArgb(95, proj.ColorPrimary)),
+                          coreBrush As New SolidBrush(proj.ColorPrimary),
+                          innerBrush As New SolidBrush(proj.ColorSecondary)
+                        Dim r As Single = proj.Radius
+                        g.FillEllipse(glowBrush, proj.X - r * 1.55F, proj.Y - r * 1.55F, r * 3.1F, r * 3.1F)
+                        g.FillEllipse(coreBrush, proj.X - r, proj.Y - r, r * 2.0F, r * 2.0F)
+                        g.FillEllipse(innerBrush, proj.X - r * 0.45F, proj.Y - r * 0.45F, r * 0.9F, r * 0.9F)
+                    End Using
+            End Select
+        Next
+    End Sub
+
+    Private Sub DrawParticles(g As Graphics)
+        If _particles.Count = 0 Then
+            Return
+        End If
+
+        Using pBrush As New SolidBrush(Color.White)
+            For Each pt As ParticleEntity In _particles
+                Dim ratio As Single = Math.Clamp(pt.Life / pt.MaxLife, 0.0F, 1.0F)
+                Dim alpha As Integer = CInt(Math.Round(230.0F * ratio))
+                Dim sz As Single = Math.Max(1.5F, pt.Size * ratio)
+                pBrush.Color = Color.FromArgb(alpha, pt.Color)
+                g.FillEllipse(pBrush, pt.X - sz * 0.5F, pt.Y - sz * 0.5F, sz, sz)
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawDamageTexts(g As Graphics)
+        If _damageTexts.Count = 0 Then
+            Return
+        End If
+
+        Using normalFont As New Font("Segoe UI", 9.5F, FontStyle.Bold),
+              bigFont As New Font("Segoe UI", 11.5F, FontStyle.Bold),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center},
+              shadowBrush As New SolidBrush(Color.Black),
+              textBrush As New SolidBrush(Color.White)
+            For Each txt As DamageTextEntity In _damageTexts
+                Dim ratio As Single = Math.Clamp(txt.Life / txt.MaxLife, 0.0F, 1.0F)
+                Dim alpha As Integer = CInt(Math.Round(255.0F * ratio))
+                Dim f As Font = If(txt.IsCritOrBig, bigFont, normalFont)
+
+                shadowBrush.Color = Color.FromArgb(alpha, 10, 12, 18)
+                textBrush.Color = Color.FromArgb(alpha, txt.Color)
+                g.DrawString(txt.Text, f, shadowBrush, txt.X + 1.0F, txt.Y + 1.0F, centerFmt)
+                g.DrawString(txt.Text, f, textBrush, txt.X, txt.Y, centerFmt)
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawHud(g As Graphics)
+        Dim w As Single = CSng(ClientSize.Width)
+
+        ' 1. Top Full-Width EXP Bar + Level Badge
+        Dim expRatio As Single = If(_player.ExpToNext > 0, Math.Clamp(CSng(_player.Exp) / CSng(_player.ExpToNext), 0.0F, 1.0F), 0.0F)
+        Using expTrackBrush As New SolidBrush(Color.FromArgb(220, 14, 18, 28)),
+              expFillBrush As New SolidBrush(Color.FromArgb(72, 198, 255)),
+              expBorderPen As New Pen(Color.FromArgb(140, 105, 190, 255), 1.0F),
+              lvBadgeBrush As New SolidBrush(Color.FromArgb(235, 22, 30, 48)),
+              lvBorderPen As New Pen(Color.FromArgb(230, 215, 175, 85), 1.4F),
+              lvFont As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+              textBrush As New SolidBrush(Color.FromArgb(242, 246, 255)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+
+            g.FillRectangle(expTrackBrush, 0.0F, 0.0F, w, 10.0F)
+            If expRatio > 0.0F Then
+                g.FillRectangle(expFillBrush, 0.0F, 0.0F, w * expRatio, 10.0F)
+            End If
+            g.DrawLine(expBorderPen, 0.0F, 10.0F, w, 10.0F)
+
+            Dim lvRect As New RectangleF(w * 0.5F - 37.0F, 12.0F, 74.0F, 20.0F)
+            g.FillRectangle(lvBadgeBrush, lvRect)
+            g.DrawRectangle(lvBorderPen, lvRect.X, lvRect.Y, lvRect.Width, lvRect.Height)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "LV. {0}", _player.Level), lvFont, textBrush, lvRect, centerFmt)
+
+            ' 2. Top-Center Survival Timer (MM:SS)
+            Dim totalSecs As Integer = CInt(Math.Floor(_elapsedTime))
+            Dim mins As Integer = totalSecs \ 60
+            Dim secs As Integer = totalSecs Mod 60
+            Dim timerText As String = String.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}", mins, secs)
+            Using timerFont As New Font("Segoe UI", 14.5F, FontStyle.Bold),
+                  shadowBrush As New SolidBrush(Color.FromArgb(190, 8, 10, 16))
+                g.DrawString(timerText, timerFont, shadowBrush, w * 0.5F + 1.5F, 44.5F, centerFmt)
+                g.DrawString(timerText, timerFont, textBrush, w * 0.5F, 43.0F, centerFmt)
+            End Using
+        End Using
+
+        ' 3. Active Boss HP Bar (below Timer)
+        Dim activeBoss As EnemyEntity = Nothing
+        For Each enemy As EnemyEntity In _enemies
+            If enemy.Kind = EnemyKind.Boss Then
+                activeBoss = enemy
+                Exit For
+            End If
+        Next
+
+        If activeBoss IsNot Nothing Then
+            Dim bossBarW As Single = 340.0F
+            Dim bossBarX As Single = w * 0.5F - bossBarW * 0.5F
+            Dim bossBarY As Single = 74.0F
+            Dim bossRatio As Single = If(activeBoss.MaxHP > 0, Math.Clamp(CSng(activeBoss.HP) / CSng(activeBoss.MaxHP), 0.0F, 1.0F), 0.0F)
+
+            Using panelBrush As New SolidBrush(Color.FromArgb(205, 18, 12, 22)),
+                  trackBrush As New SolidBrush(Color.FromArgb(46, 22, 34)),
+                  fillBrush As New SolidBrush(Color.FromArgb(228, 52, 84)),
+                  borderPen As New Pen(Color.FromArgb(225, 220, 175, 92), 1.4F),
+                  titleFont As New Font("Segoe UI", 8.2F, FontStyle.Bold),
+                  titleBrush As New SolidBrush(Color.FromArgb(255, 224, 150)),
+                  centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center}
+                g.FillRectangle(panelBrush, bossBarX - 6.0F, bossBarY - 17.0F, bossBarW + 12.0F, 32.0F)
+                g.DrawRectangle(borderPen, bossBarX - 6.0F, bossBarY - 17.0F, bossBarW + 12.0F, 32.0F)
+                g.DrawString(activeBoss.BossTitle, titleFont, titleBrush, w * 0.5F, bossBarY - 15.0F, centerFmt)
+
+                g.FillRectangle(trackBrush, bossBarX, bossBarY, bossBarW, 10.0F)
+                If bossRatio > 0.0F Then
+                    g.FillRectangle(fillBrush, bossBarX, bossBarY, bossBarW * bossRatio, 10.0F)
+                End If
+            End Using
+        End If
+
+        ' Boss Warning Banner
+        If _bossWarningTimer > 0.0F Then
+            Dim pulseAlpha As Integer = CInt(Math.Round(150.0F + 105.0F * MathF.Abs(MathF.Sin(_bossWarningTimer * 7.0F))))
+            Using warnBg As New SolidBrush(Color.FromArgb(CInt(pulseAlpha * 0.65F), 130, 18, 32)),
+                  warnBorder As New Pen(Color.FromArgb(pulseAlpha, 255, 195, 78), 1.8F),
+                  warnFont As New Font("Segoe UI", 12.0F, FontStyle.Bold),
+                  warnBrush As New SolidBrush(Color.FromArgb(pulseAlpha, 255, 232, 165)),
+                  centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+                Dim warnRect As New RectangleF(w * 0.5F - 180.0F, 104.0F, 360.0F, 30.0F)
+                g.FillRectangle(warnBg, warnRect)
+                g.DrawRectangle(warnBorder, warnRect.X, warnRect.Y, warnRect.Width, warnRect.Height)
+                g.DrawString("WARNING: BOSS APPROACHING!", warnFont, warnBrush, warnRect, centerFmt)
+            End Using
+        End If
+
+        ' 4. Top-Left HUD Panel: Score, Kills, HP, Dash, Weapons (5) & Passives (5)
+        Dim panelRect As New RectangleF(12.0F, 18.0F, 230.0F, 134.0F)
+        Using panelBrush As New SolidBrush(Color.FromArgb(200, 14, 18, 28)),
+              panelBorderPen As New Pen(Color.FromArgb(185, 208, 172, 92), 1.3F),
+              trackBrush As New SolidBrush(Color.FromArgb(38, 44, 62)),
+              labelFont As New Font("Segoe UI", 7.8F, FontStyle.Bold),
+              valueFont As New Font("Segoe UI", 7.8F, FontStyle.Bold),
+              smallFont As New Font("Segoe UI", 6.6F, FontStyle.Bold),
+              textBrush As New SolidBrush(Color.FromArgb(236, 240, 250)),
+              mutedBrush As New SolidBrush(Color.FromArgb(165, 178, 204))
+
+            g.FillRectangle(panelBrush, panelRect)
+            g.DrawRectangle(panelBorderPen, panelRect.X, panelRect.Y, panelRect.Width, panelRect.Height)
+
+            ' Score & Kill Count
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "SCORE: {0}", _score), labelFont, textBrush, 20.0F, 24.0F)
+            Dim killText As String = String.Format(CultureInfo.InvariantCulture, "KILLS: {0}", _killCount)
+            Dim killSize As SizeF = g.MeasureString(killText, labelFont)
+            g.DrawString(killText, labelFont, textBrush, panelRect.Right - 8.0F - killSize.Width, 24.0F)
+
+            ' HP Bar
+            Dim hpRatio As Single = If(_player.MaxHP > 0, Math.Clamp(CSng(_player.HP) / CSng(_player.MaxHP), 0.0F, 1.0F), 0.0F)
+            Dim hpBarRect As New RectangleF(20.0F, 53.0F, 214.0F, 10.0F)
+            g.DrawString("HP", labelFont, textBrush, 20.0F, 40.0F)
+            Dim hpText As String = String.Format(CultureInfo.InvariantCulture, "{0}/{1}", _player.HP, _player.MaxHP)
+            Dim hpSize As SizeF = g.MeasureString(hpText, valueFont)
+            g.DrawString(hpText, valueFont, textBrush, hpBarRect.Right - hpSize.Width, 40.0F)
+
+            g.FillRectangle(trackBrush, hpBarRect)
+            If hpRatio > 0.0F Then
+                Using hpBrush As New SolidBrush(Color.FromArgb(220, 62, 74))
+                    g.FillRectangle(hpBrush, hpBarRect.X, hpBarRect.Y, hpBarRect.Width * hpRatio, hpBarRect.Height)
+                End Using
+            End If
+            Using barBorderPen As New Pen(Color.FromArgb(110, 210, 220, 240), 1.0F)
+                g.DrawRectangle(barBorderPen, hpBarRect.X, hpBarRect.Y, hpBarRect.Width, hpBarRect.Height)
+            End Using
+
+            ' Dash Cooldown Bar
+            Dim dashReady As Boolean = (_player.DashCooldown <= 0.0F)
+            Dim dashRatio As Single = Math.Clamp(1.0F - (_player.DashCooldown / DashCooldownDuration), 0.0F, 1.0F)
+            Dim dashBarRect As New RectangleF(20.0F, 80.0F, 214.0F, 8.0F)
+            g.DrawString("DASH [SPACE]", labelFont, textBrush, 20.0F, 67.0F)
+            Dim dashStatusText As String = If(dashReady, "READY", String.Format(CultureInfo.InvariantCulture, "{0:0.0}s", _player.DashCooldown))
+            Dim dashStatusSize As SizeF = g.MeasureString(dashStatusText, valueFont)
+            Dim dashColor As Color = If(dashReady, Color.FromArgb(88, 215, 255), Color.FromArgb(245, 178, 72))
+            Using statusBrush As New SolidBrush(dashColor)
+                g.DrawString(dashStatusText, valueFont, statusBrush, dashBarRect.Right - dashStatusSize.Width, 67.0F)
+            End Using
+
+            g.FillRectangle(trackBrush, dashBarRect)
+            If dashRatio > 0.0F Then
+                Using dashBrush As New SolidBrush(dashColor)
+                    g.FillRectangle(dashBrush, dashBarRect.X, dashBarRect.Y, dashBarRect.Width * dashRatio, dashBarRect.Height)
+                End Using
+            End If
+
+            ' Weapon Slots (5) & Passive Slots (5)
+            DrawSlotRow(g, 20.0F, 94.0F, True, smallFont, mutedBrush)
+            DrawSlotRow(g, 20.0F, 123.0F, False, smallFont, mutedBrush)
+        End Using
+
+        ' 5. Top-Right Wave Tier, Pause & Fullscreen Hint
+        Dim waveNumber As Integer = 1 + CInt(Math.Floor(_elapsedTime / 30.0F))
+        Using boxBrush As New SolidBrush(Color.FromArgb(185, 14, 18, 28)),
+              boxPen As New Pen(Color.FromArgb(145, 130, 150, 195), 1.2F),
+              infoFont As New Font("Segoe UI", 7.8F, FontStyle.Bold),
+              textBrush As New SolidBrush(Color.FromArgb(228, 234, 248)),
+              mutedBrush As New SolidBrush(Color.FromArgb(170, 185, 212)),
+              rightFmt As New StringFormat() With {.Alignment = StringAlignment.Far}
+            Dim trRect As New RectangleF(w - 162.0F, 18.0F, 150.0F, 42.0F)
+            g.FillRectangle(boxBrush, trRect)
+            g.DrawRectangle(boxPen, trRect.X, trRect.Y, trRect.Width, trRect.Height)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "WAVE {0}", waveNumber), infoFont, textBrush, trRect.Right - 8.0F, 23.0F, rightFmt)
+            g.DrawString("[P] Pause  |  [F11] Full", infoFont, mutedBrush, trRect.Right - 8.0F, 41.0F, rightFmt)
+        End Using
+    End Sub
+
+    Private Sub DrawSlotRow(g As Graphics, startX As Single, startY As Single, isWeaponRow As Boolean, smallFont As Font, mutedBrush As Brush)
+        Dim slotSize As Single = 25.0F
+        Dim gap As Single = 5.0F
+
+        Dim activeKeys As New List(Of String)()
+        If isWeaponRow Then
+            activeKeys.AddRange(_player.Weapons.Keys)
+        Else
+            activeKeys.AddRange(_player.Passives.Keys)
+        End If
+
+        Using centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              emptyBrush As New SolidBrush(Color.FromArgb(30, 36, 52)),
+              emptyPen As New Pen(Color.FromArgb(65, 75, 102), 1.0F)
+
+            For i As Integer = 0 To 4
+                Dim sx As Single = startX + CSng(i) * (slotSize + gap)
+                Dim sy As Single = startY
+                Dim slotRect As New RectangleF(sx, sy, slotSize, slotSize)
+
+                If i < activeKeys.Count Then
+                    Dim itemKey As String = activeKeys(i)
+                    Dim lv As Integer = If(isWeaponRow, GetWeaponLevel(itemKey), GetPassiveLevel(itemKey))
+                    Dim evoRecipe As EvolutionRecipe = If(isWeaponRow, GameKeys.FindEvolutionForWeapon(itemKey), Nothing)
+                    Dim isEvolved As Boolean = (evoRecipe IsNot Nothing AndAlso _player.Evolutions.Contains(evoRecipe.EvolutionKey))
+
+                    Dim displayKey As String = If(isEvolved, evoRecipe.EvolutionKey, itemKey)
+                    Dim code As String = GameKeys.GetItemShortCode(displayKey)
+                    Dim accent As Color = GameKeys.GetItemColor(displayKey)
+                    Dim borderColor As Color = If(isEvolved, Color.FromArgb(255, 215, 78), accent)
+
+                    Using fillBrush As New SolidBrush(Color.FromArgb(46, accent)),
+                          borderPen As New Pen(borderColor, If(isEvolved, 1.8F, 1.2F)),
+                          textBrush As New SolidBrush(Color.White),
+                          lvBrush As New SolidBrush(borderColor)
+                        g.FillRectangle(fillBrush, slotRect)
+                        g.DrawRectangle(borderPen, slotRect.X, slotRect.Y, slotRect.Width, slotRect.Height)
+                        g.DrawString(code, smallFont, textBrush, New RectangleF(sx, sy + 1.0F, slotSize, 14.0F), centerFmt)
+                        Dim lvText As String = If(isEvolved, "MAX*", String.Format(CultureInfo.InvariantCulture, "Lv{0}", lv))
+                        g.DrawString(lvText, smallFont, lvBrush, New RectangleF(sx, sy + 13.0F, slotSize, 11.0F), centerFmt)
+                    End Using
+                Else
+                    g.FillRectangle(emptyBrush, slotRect)
+                    g.DrawRectangle(emptyPen, slotRect.X, slotRect.Y, slotRect.Width, slotRect.Height)
+                    g.DrawString(If(isWeaponRow, "W", "P"), smallFont, mutedBrush, slotRect, centerFmt)
+                End If
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawLevelUpOverlay(g As Graphics)
+        Dim w As Single = CSng(ClientSize.Width)
+        Dim h As Single = CSng(ClientSize.Height)
+
+        Using dimBrush As New SolidBrush(Color.FromArgb(185, 8, 10, 18)),
+              titleFont As New Font("Segoe UI", 24.0F, FontStyle.Bold),
+              subFont As New Font("Segoe UI", 10.5F, FontStyle.Regular),
+              cardTitleFont As New Font("Segoe UI", 13.0F, FontStyle.Bold),
+              cardSubFont As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+              cardDescFont As New Font("Segoe UI", 9.5F, FontStyle.Regular),
+              keyHintFont As New Font("Segoe UI", 9.0F, FontStyle.Bold),
+              goldBrush As New SolidBrush(Color.FromArgb(255, 218, 92)),
+              whiteBrush As New SolidBrush(Color.FromArgb(240, 244, 252)),
+              mutedBrush As New SolidBrush(Color.FromArgb(180, 192, 216)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center},
+              descFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Near}
+
+            g.FillRectangle(dimBrush, ClientRectangle)
+            g.DrawString("LEVEL UP!", titleFont, goldBrush, w * 0.5F, 82.0F, centerFmt)
+            g.DrawString("Choose an upgrade (Click a card or press 1, 2, 3)", subFont, mutedBrush, w * 0.5F, 128.0F, centerFmt)
+
+            Dim count As Integer = _upgradeOptions.Count
+            If count = 0 Then
+                Return
+            End If
+
+            Dim cardW As Single = 290.0F
+            Dim cardH As Single = 344.0F
+            Dim gap As Single = 26.0F
+            Dim totalW As Single = CSng(count) * cardW + CSng(count - 1) * gap
+            Dim startX As Single = (w - totalW) * 0.5F
+            Dim cardY As Single = 160.0F
+
+            For i As Integer = 0 To count - 1
+                Dim opt As UpgradeOption = _upgradeOptions(i)
+                Dim cardX As Single = startX + CSng(i) * (cardW + gap)
+                Dim rect As New RectangleF(cardX, cardY, cardW, cardH)
+                opt.CardRect = rect
+
+                Dim isHovered As Boolean = rect.Contains(_mousePos)
+                Dim isEvo As Boolean = (opt.Kind = UpgradeKind.Evolution)
+                Dim borderColor As Color = If(isEvo, Color.FromArgb(255, 215, 78), opt.AccentColor)
+                Dim bgColor As Color = If(isHovered,
+                    If(isEvo, Color.FromArgb(245, 52, 42, 22), Color.FromArgb(245, 34, 42, 64)),
+                    If(isEvo, Color.FromArgb(235, 36, 28, 16), Color.FromArgb(235, 22, 28, 44)))
+
+                Using cardBrush As New SolidBrush(bgColor),
+                      cardBorderPen As New Pen(borderColor, If(isHovered OrElse isEvo, 3.0F, 1.8F)),
+                      badgeBrush As New SolidBrush(Color.FromArgb(55, borderColor)),
+                      accentBrush As New SolidBrush(borderColor)
+
+                    g.FillRectangle(cardBrush, rect)
+                    g.DrawRectangle(cardBorderPen, rect.X, rect.Y, rect.Width, rect.Height)
+
+                    ' Top accent badge
+                    Dim iconRect As New RectangleF(rect.X + rect.Width * 0.5F - 28.0F, rect.Y + 24.0F, 56.0F, 56.0F)
+                    g.FillEllipse(badgeBrush, iconRect)
+                    g.DrawEllipse(cardBorderPen, iconRect)
+
+                    Using iconFont As New Font("Segoe UI", 13.0F, FontStyle.Bold),
+                          iconCenterFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+                        g.DrawString(GameKeys.GetItemShortCode(opt.TargetKey), iconFont, whiteBrush, iconRect, iconCenterFmt)
+                    End Using
+
+                    g.DrawString(opt.Title, cardTitleFont, If(isEvo, goldBrush, whiteBrush), rect.X + rect.Width * 0.5F, rect.Y + 94.0F, centerFmt)
+                    g.DrawString(opt.Subtitle, cardSubFont, accentBrush, rect.X + rect.Width * 0.5F, rect.Y + 122.0F, centerFmt)
+
+                    Dim descRect As New RectangleF(rect.X + 20.0F, rect.Y + 150.0F, rect.Width - 40.0F, 78.0F)
+                    g.DrawString(opt.Description, cardDescFont, mutedBrush, descRect, descFmt)
+
+                    If Not String.IsNullOrEmpty(opt.SynergyHint) Then
+                        Dim clueRect As New RectangleF(rect.X + 16.0F, rect.Bottom - 98.0F, rect.Width - 32.0F, 52.0F)
+                        Dim clueColor As Color = If(isEvo,
+                            Color.FromArgb(255, 215, 78),
+                            If(opt.HasSynergyPartner, Color.FromArgb(110, 235, 165), Color.FromArgb(185, 175, 130)))
+                        Dim clueBg As Color = If(opt.HasSynergyPartner, Color.FromArgb(42, clueColor), Color.FromArgb(28, 34, 52))
+
+                        Using clueBgBrush As New SolidBrush(clueBg),
+                              clueBorderPen As New Pen(Color.FromArgb(170, clueColor), 1.2F),
+                              clueFont As New Font("Segoe UI", 8.2F, FontStyle.Bold),
+                              clueTextBrush As New SolidBrush(clueColor),
+                              clueFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+                            g.FillRectangle(clueBgBrush, clueRect)
+                            g.DrawRectangle(clueBorderPen, clueRect.X, clueRect.Y, clueRect.Width, clueRect.Height)
+                            g.DrawString(opt.SynergyHint, clueFont, clueTextBrush, clueRect, clueFmt)
+                        End Using
+                    End If
+
+                    Dim keyLabel As String = String.Format(CultureInfo.InvariantCulture, "[ {0} ]  SELECT", i + 1)
+                    g.DrawString(keyLabel, keyHintFont, If(isHovered, goldBrush, whiteBrush), rect.X + rect.Width * 0.5F, rect.Bottom - 34.0F, centerFmt)
+                End Using
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawMainMenu(g As Graphics)
+        Dim w As Single = CSng(ClientSize.Width)
+        Dim h As Single = CSng(ClientSize.Height)
+
+        Dim contentW As Single = Math.Min(980.0F, w - 48.0F)
+        Dim leftX As Single = (w - contentW) * 0.5F
+        Dim topY As Single = Math.Max(26.0F, (h - 620.0F) * 0.4F)
+
+        Using dimBrush As New SolidBrush(Color.FromArgb(155, 8, 10, 18)),
+              titleFont As New Font("Segoe UI", 28.0F, FontStyle.Bold),
+              subtitleFont As New Font("Segoe UI", 10.0F, FontStyle.Bold),
+              sectionFont As New Font("Segoe UI", 10.5F, FontStyle.Bold),
+              bodyFont As New Font("Segoe UI", 9.0F, FontStyle.Regular),
+              boldBodyFont As New Font("Segoe UI", 9.0F, FontStyle.Bold),
+              smallFont As New Font("Segoe UI", 8.0F, FontStyle.Regular),
+              btnFont As New Font("Segoe UI", 13.0F, FontStyle.Bold),
+              goldBrush As New SolidBrush(Color.FromArgb(255, 215, 82)),
+              cyanBrush As New SolidBrush(Color.FromArgb(110, 218, 255)),
+              whiteBrush As New SolidBrush(Color.FromArgb(240, 244, 252)),
+              mutedBrush As New SolidBrush(Color.FromArgb(175, 188, 214)),
+              panelBrush As New SolidBrush(Color.FromArgb(222, 16, 20, 34)),
+              panelBorderPen As New Pen(Color.FromArgb(185, 208, 172, 92), 1.5F),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              topCenterFmt As New StringFormat() With {.Alignment = StringAlignment.Center}
+
+            g.FillRectangle(dimBrush, ClientRectangle)
+
+            ' Title Header
+            g.DrawString("FATE / FINAL JOURNEY", titleFont, goldBrush, w * 0.5F, topY, topCenterFmt)
+            g.DrawString("2D TOP-DOWN SURVIVAL ACTION", subtitleFont, cyanBrush, w * 0.5F, topY + 46.0F, topCenterFmt)
+
+            ' Top Row: High Score + Controls (left) & Character/Partner Selector (right)
+            Dim row1Y As Single = topY + 78.0F
+            Dim row1H As Single = 248.0F
+            Dim leftColW As Single = contentW * 0.42F
+            Dim rightColW As Single = contentW - leftColW - 18.0F
+            Dim rightColX As Single = leftX + leftColW + 18.0F
+
+            ' Left Panel: High Score & Controls
+            Dim hsRect As New RectangleF(leftX, row1Y, leftColW, row1H)
+            g.FillRectangle(panelBrush, hsRect)
+            g.DrawRectangle(panelBorderPen, hsRect.X, hsRect.Y, hsRect.Width, hsRect.Height)
+
+            g.DrawString("REKOR TERTINGGI LOKAL", sectionFont, goldBrush, hsRect.X + 16.0F, hsRect.Y + 14.0F)
+            Dim bestMins As Integer = _highScore.BestTimeSeconds \ 60
+            Dim bestSecs As Integer = _highScore.BestTimeSeconds Mod 60
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Best Score : {0}", _highScore.BestScore), boldBodyFont, whiteBrush, hsRect.X + 16.0F, hsRect.Y + 44.0F)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Best Time  : {0:00}:{1:00}", bestMins, bestSecs), boldBodyFont, whiteBrush, hsRect.X + 16.0F, hsRect.Y + 66.0F)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Best Kills : {0}", _highScore.BestKills), boldBodyFont, whiteBrush, hsRect.X + 16.0F, hsRect.Y + 88.0F)
+
+            Using dividerPen As New Pen(Color.FromArgb(90, 140, 160, 205), 1.0F)
+                g.DrawLine(dividerPen, hsRect.X + 14.0F, hsRect.Y + 120.0F, hsRect.Right - 14.0F, hsRect.Y + 120.0F)
+            End Using
+
+            g.DrawString("PANDUAN KONTROL", sectionFont, cyanBrush, hsRect.X + 16.0F, hsRect.Y + 130.0F)
+            g.DrawString("WASD / Panah : Bergerak (auto-aim)", bodyFont, mutedBrush, hsRect.X + 16.0F, hsRect.Y + 156.0F)
+            g.DrawString("Space        : Dash Cepat (CD 2s)", bodyFont, mutedBrush, hsRect.X + 16.0F, hsRect.Y + 178.0F)
+            g.DrawString("P / Esc      : Pause  |  1/2/3 : Pilih", bodyFont, mutedBrush, hsRect.X + 16.0F, hsRect.Y + 200.0F)
+            g.DrawString("F11          : Fullscreen", bodyFont, mutedBrush, hsRect.X + 16.0F, hsRect.Y + 220.0F)
+
+            ' Right Panel: Character & Partner Sprite Selector
+            Dim charRect As New RectangleF(rightColX, row1Y, rightColW, row1H)
+            g.FillRectangle(panelBrush, charRect)
+            g.DrawRectangle(panelBorderPen, charRect.X, charRect.Y, charRect.Width, charRect.Height)
+
+            g.DrawString("PILIH KARAKTER & PARTNER", sectionFont, goldBrush, charRect.X + 16.0F, charRect.Y + 14.0F)
+            Dim catalogText As String = String.Format(CultureInfo.InvariantCulture, "Playable: {0} PNG  |  Enemies: {1} PNG", AssetManager.CharacterCatalogCount, AssetManager.EnemyCatalogCount)
+            Using rightFmt As New StringFormat() With {.Alignment = StringAlignment.Far}
+                g.DrawString(catalogText, smallFont, mutedBrush, charRect.Right - 16.0F, charRect.Y + 17.0F, rightFmt)
+            End Using
+
+            Dim previewBob As Single = MathF.Sin(_menuAnimTime * 4.2F) * 3.0F
+            Dim pCenterX As Single = charRect.X + charRect.Width * 0.27F
+            Dim ptCenterX As Single = charRect.X + charRect.Width * 0.73F
+            Dim previewY As Single = charRect.Y + 105.0F
+
+            Using slotBgBrush As New SolidBrush(Color.FromArgb(42, 34, 46, 74)),
+                  slotPen As New Pen(Color.FromArgb(145, 110, 185, 255), 1.3F),
+                  pSlotPen As New Pen(Color.FromArgb(145, 190, 138, 255), 1.3F)
+                g.FillEllipse(slotBgBrush, pCenterX - 42.0F, previewY - 40.0F, 84.0F, 84.0F)
+                g.DrawEllipse(slotPen, pCenterX - 42.0F, previewY - 40.0F, 84.0F, 84.0F)
+                g.FillEllipse(slotBgBrush, ptCenterX - 38.0F, previewY - 36.0F, 76.0F, 76.0F)
+                g.DrawEllipse(pSlotPen, ptCenterX - 38.0F, previewY - 36.0F, 76.0F, 76.0F)
+            End Using
+
+            g.DrawString("PLAYER", smallFont, cyanBrush, pCenterX, charRect.Y + 46.0F, topCenterFmt)
+            If AssetManager.PlayerVariant IsNot Nothing Then
+                AssetManager.DrawSpriteVariant(g, AssetManager.PlayerVariant, pCenterX, previewY + previewBob, 62.0F, False)
+            Else
+                DrawFallbackPlayerChibi(g, pCenterX, previewY + previewBob + 4.0F, False, MathF.Sin(_menuAnimTime * 6.0F) * 2.0F)
+            End If
+            g.DrawString(TruncateLabel(AssetManager.PlayerSpriteName, 20), smallFont, whiteBrush, pCenterX, charRect.Y + 154.0F, topCenterFmt)
+
+            Using partnerLabelBrush As New SolidBrush(Color.FromArgb(196, 150, 255))
+                g.DrawString("PARTNER", smallFont, partnerLabelBrush, ptCenterX, charRect.Y + 46.0F, topCenterFmt)
+            End Using
+            If AssetManager.PartnerVariant IsNot Nothing Then
+                AssetManager.DrawSpriteVariant(g, AssetManager.PartnerVariant, ptCenterX, previewY - previewBob, 52.0F, True)
+            Else
+                DrawFallbackPartnerChibi(g, ptCenterX, previewY - previewBob + 4.0F, True)
+            End If
+            g.DrawString(TruncateLabel(AssetManager.PartnerSpriteName, 20), smallFont, whiteBrush, ptCenterX, charRect.Y + 154.0F, topCenterFmt)
+
+            ' < / > Selector buttons
+            _playerPrevRect = New RectangleF(pCenterX - 72.0F, charRect.Y + 176.0F, 34.0F, 26.0F)
+            _playerNextRect = New RectangleF(pCenterX + 38.0F, charRect.Y + 176.0F, 34.0F, 26.0F)
+            _partnerPrevRect = New RectangleF(ptCenterX - 72.0F, charRect.Y + 176.0F, 34.0F, 26.0F)
+            _partnerNextRect = New RectangleF(ptCenterX + 38.0F, charRect.Y + 176.0F, 34.0F, 26.0F)
+            _randomSpriteRect = New RectangleF(charRect.X + charRect.Width * 0.5F - 52.0F, charRect.Y + 208.0F, 104.0F, 28.0F)
+
+            DrawInteractiveButton(g, _playerPrevRect, "<", Color.FromArgb(46, 72, 118), boldBodyFont, centerFmt)
+            DrawInteractiveButton(g, _playerNextRect, ">", Color.FromArgb(46, 72, 118), boldBodyFont, centerFmt)
+            DrawInteractiveButton(g, _partnerPrevRect, "<", Color.FromArgb(84, 58, 128), boldBodyFont, centerFmt)
+            DrawInteractiveButton(g, _partnerNextRect, ">", Color.FromArgb(84, 58, 128), boldBodyFont, centerFmt)
+            DrawInteractiveButton(g, _randomSpriteRect, "ACAK SPRITE", Color.FromArgb(60, 82, 122), smallFont, centerFmt)
+
+            ' Middle Row: 3 Starter Weapon Presets
+            Dim row2Y As Single = row1Y + row1H + 18.0F
+            g.DrawString("PILIH PRESET SENJATA AWAL  [1 / 2 / 3]", sectionFont, whiteBrush, leftX, row2Y)
+
+            Dim presetY As Single = row2Y + 26.0F
+            Dim presetGap As Single = 16.0F
+            Dim presetW As Single = (contentW - presetGap * 2.0F) / 3.0F
+            Dim presetH As Single = 122.0F
+
+            For i As Integer = 0 To GameKeys.StarterPresets.Length - 1
+                Dim preset As StarterPreset = GameKeys.StarterPresets(i)
+                Dim px As Single = leftX + CSng(i) * (presetW + presetGap)
+                Dim pRect As New RectangleF(px, presetY, presetW, presetH)
+                _presetRects(i) = pRect
+
+                Dim isSelected As Boolean = (_selectedPresetIndex = i)
+                Dim isHovered As Boolean = pRect.Contains(_mousePos)
+                Dim borderColor As Color = If(isSelected, Color.FromArgb(255, 215, 78), If(isHovered, preset.AccentColor, Color.FromArgb(88, 102, 142)))
+                Dim fillColor As Color = If(isSelected, Color.FromArgb(240, 38, 34, 22), If(isHovered, Color.FromArgb(235, 30, 38, 60), Color.FromArgb(220, 20, 25, 42)))
+
+                Using cardBrush As New SolidBrush(fillColor),
+                      cardPen As New Pen(borderColor, If(isSelected, 2.8F, 1.5F)),
+                      accentBrush As New SolidBrush(preset.AccentColor),
+                      descFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Near}
+                    g.FillRectangle(cardBrush, pRect)
+                    g.DrawRectangle(cardPen, pRect.X, pRect.Y, pRect.Width, pRect.Height)
+                    g.DrawString(String.Format(CultureInfo.InvariantCulture, "[{0}] {1}", i + 1, preset.Title), sectionFont, If(isSelected, goldBrush, whiteBrush), pRect.X + 12.0F, pRect.Y + 12.0F)
+                    g.DrawString(preset.PrimaryWeaponKey & " + Partner", smallFont, accentBrush, pRect.X + 12.0F, pRect.Y + 38.0F)
+                    g.DrawString(preset.Description, bodyFont, mutedBrush, New RectangleF(pRect.X + 12.0F, pRect.Y + 60.0F, pRect.Width - 24.0F, 52.0F), descFmt)
+                End Using
+            Next
+
+            ' Start Button
+            _startButtonRect = New RectangleF(w * 0.5F - 145.0F, presetY + presetH + 24.0F, 290.0F, 52.0F)
+            DrawInteractiveButton(g, _startButtonRect, "MULAI  [ENTER]", Color.FromArgb(46, 138, 218), btnFont, centerFmt)
+        End Using
+    End Sub
+
+    Private Function TruncateLabel(text As String, maxLen As Integer) As String
+        If String.IsNullOrEmpty(text) OrElse text.Length <= maxLen Then
+            Return text
+        End If
+        Return text.Substring(0, maxLen - 3) & "..."
+    End Function
+
+    Private Sub DrawPauseOverlay(g As Graphics)
+        Dim w As Single = CSng(ClientSize.Width)
+        Dim h As Single = CSng(ClientSize.Height)
+
+        _pauseResumeRect = New RectangleF(w * 0.5F - 120.0F, h * 0.5F - 32.0F, 240.0F, 44.0F)
+        _pauseRestartRect = New RectangleF(w * 0.5F - 120.0F, h * 0.5F + 22.0F, 240.0F, 44.0F)
+        _pauseMenuRect = New RectangleF(w * 0.5F - 120.0F, h * 0.5F + 76.0F, 240.0F, 44.0F)
+
+        Using dimBrush As New SolidBrush(Color.FromArgb(185, 8, 10, 18)),
+              panelBrush As New SolidBrush(Color.FromArgb(235, 20, 26, 42)),
+              borderPen As New Pen(Color.FromArgb(220, 208, 172, 92), 2.0F),
+              titleFont As New Font("Segoe UI", 24.0F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 11.0F, FontStyle.Bold),
+              whiteBrush As New SolidBrush(Color.White),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+
+            g.FillRectangle(dimBrush, ClientRectangle)
+
+            Dim boxRect As New RectangleF(w * 0.5F - 175.0F, h * 0.5F - 125.0F, 350.0F, 270.0F)
+            g.FillRectangle(panelBrush, boxRect)
+            g.DrawRectangle(borderPen, boxRect.X, boxRect.Y, boxRect.Width, boxRect.Height)
+            g.DrawString("PAUSED", titleFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 18.0F, boxRect.Width, 50.0F), centerFmt)
+
+            DrawInteractiveButton(g, _pauseResumeRect, "LANJUT  [P / ESC]", Color.FromArgb(52, 130, 215), btnFont, centerFmt)
+            DrawInteractiveButton(g, _pauseRestartRect, "MAIN LAGI  [R]", Color.FromArgb(165, 65, 82), btnFont, centerFmt)
+            DrawInteractiveButton(g, _pauseMenuRect, "MENU UTAMA  [M]", Color.FromArgb(72, 82, 112), btnFont, centerFmt)
+        End Using
+    End Sub
+
+    Private Sub DrawGameOverOverlay(g As Graphics)
+        Dim w As Single = CSng(ClientSize.Width)
+        Dim h As Single = CSng(ClientSize.Height)
+
+        _restartButtonRect = New RectangleF(w * 0.5F - 210.0F, h * 0.5F + 116.0F, 196.0F, 48.0F)
+        _menuButtonRect = New RectangleF(w * 0.5F + 14.0F, h * 0.5F + 116.0F, 196.0F, 48.0F)
+
+        Dim totalSecs As Integer = CInt(Math.Floor(_elapsedTime))
+        Dim mins As Integer = totalSecs \ 60
+        Dim secs As Integer = totalSecs Mod 60
+
+        Using dimBrush As New SolidBrush(Color.FromArgb(205, 18, 8, 14)),
+              panelBrush As New SolidBrush(Color.FromArgb(240, 24, 20, 34)),
+              borderPen As New Pen(Color.FromArgb(225, 225, 82, 98), 2.2F),
+              titleFont As New Font("Segoe UI", 28.0F, FontStyle.Bold),
+              badgeFont As New Font("Segoe UI", 11.0F, FontStyle.Bold),
+              statFont As New Font("Segoe UI", 11.0F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 11.0F, FontStyle.Bold),
+              crimsonBrush As New SolidBrush(Color.FromArgb(255, 92, 110)),
+              whiteBrush As New SolidBrush(Color.FromArgb(240, 244, 252)),
+              goldBrush As New SolidBrush(Color.FromArgb(255, 215, 88)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+
+            g.FillRectangle(dimBrush, ClientRectangle)
+
+            Dim boxRect As New RectangleF(w * 0.5F - 240.0F, h * 0.5F - 180.0F, 480.0F, 372.0F)
+            g.FillRectangle(panelBrush, boxRect)
+            g.DrawRectangle(borderPen, boxRect.X, boxRect.Y, boxRect.Width, boxRect.Height)
+
+            g.DrawString("GAME OVER", titleFont, crimsonBrush, New RectangleF(boxRect.X, boxRect.Y + 18.0F, boxRect.Width, 48.0F), centerFmt)
+
+            If _isNewRecord Then
+                Using recBg As New SolidBrush(Color.FromArgb(55, 255, 215, 78)),
+                      recPen As New Pen(Color.FromArgb(230, 255, 215, 78), 1.5F)
+                    Dim recRect As New RectangleF(w * 0.5F - 110.0F, boxRect.Y + 68.0F, 220.0F, 28.0F)
+                    g.FillRectangle(recBg, recRect)
+                    g.DrawRectangle(recPen, recRect.X, recRect.Y, recRect.Width, recRect.Height)
+                    g.DrawString("★ NEW RECORD! ★", badgeFont, goldBrush, recRect, centerFmt)
+                End Using
+            End If
+
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Waktu Bertahan : {0:00}:{1:00}", mins, secs), statFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 108.0F, boxRect.Width, 26.0F), centerFmt)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Level Tercapai : {0}", _player.Level), statFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 138.0F, boxRect.Width, 26.0F), centerFmt)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Skor Akhir : {0}   |   Kill : {1}", _score, _killCount), statFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 168.0F, boxRect.Width, 26.0F), centerFmt)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Noble Phantasm : {0} / 5   (Best: {1})", _player.Evolutions.Count, _highScore.BestScore), statFont, goldBrush, New RectangleF(boxRect.X, boxRect.Y + 198.0F, boxRect.Width, 26.0F), centerFmt)
+
+            DrawInteractiveButton(g, _restartButtonRect, "MAIN LAGI  [R]", Color.FromArgb(205, 62, 84), btnFont, centerFmt)
+            DrawInteractiveButton(g, _menuButtonRect, "KE MENU  [M]", Color.FromArgb(68, 86, 128), btnFont, centerFmt)
+        End Using
+    End Sub
+
+    Private Sub DrawInteractiveButton(g As Graphics, rect As RectangleF, text As String, baseColor As Color, font As Font, centerFmt As StringFormat)
+        Dim hovered As Boolean = rect.Contains(_mousePos)
+        Dim fillCol As Color = If(hovered, ControlPaint.Light(baseColor, 0.2F), baseColor)
+
+        Using btnBrush As New SolidBrush(fillCol),
+              btnPen As New Pen(If(hovered, Color.White, Color.FromArgb(215, 225, 240)), If(hovered, 2.0F, 1.3F)),
+              textBrush As New SolidBrush(Color.White)
+            g.FillRectangle(btnBrush, rect)
+            g.DrawRectangle(btnPen, rect.X, rect.Y, rect.Width, rect.Height)
+            g.DrawString(text, font, textBrush, rect, centerFmt)
+        End Using
+    End Sub
+End Class

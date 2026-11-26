@@ -7,6 +7,7 @@ Public Enum GameState
     Paused
     LevelUp
     GameOver
+    Victory
 End Enum
 
 Public Enum EnemyKind
@@ -33,6 +34,23 @@ Public Enum ProjectileKind
     NovaRing
 End Enum
 
+Public Enum ParticleShape
+    Circle
+    Star
+    Smoke
+End Enum
+
+Public Enum PickupKind
+    SuperMagnet
+    BossChest
+End Enum
+
+Public Enum BossAttackPhase
+    None
+    Telegraphing
+    Executing
+End Enum
+
 Public Class StarterPreset
     Public Property Title As String
     Public Property PrimaryWeaponKey As String
@@ -51,6 +69,7 @@ Public Class StageTheme
     Public Property AccentColor As Color
     Public Property DecorColor As Color
     Public Property BorderColor As Color
+    Public Property IsLightTheme As Boolean = False
 End Class
 
 Public Class WorldLandmark
@@ -128,6 +147,19 @@ Public Module GameKeys
     }
 
     Public ReadOnly AllStages As StageTheme() = {
+        New StageTheme() With {
+            .Id = "chaldea",
+            .Name = "Chaldea Snow",
+            .Subtitle = "Padang salju terang Chaldea dengan kristal es",
+            .BaseColor = Color.FromArgb(228, 238, 248),
+            .TileColor = Color.FromArgb(216, 230, 244),
+            .GridMinorColor = Color.FromArgb(196, 214, 234),
+            .GridMajorColor = Color.FromArgb(164, 192, 224),
+            .AccentColor = Color.FromArgb(65, 160, 240),
+            .DecorColor = Color.FromArgb(148, 184, 222),
+            .BorderColor = Color.FromArgb(105, 175, 240),
+            .IsLightTheme = True
+        },
         New StageTheme() With {
             .Id = "fuyuki",
             .Name = "Fuyuki Night",
@@ -388,6 +420,17 @@ Public Class EnemyEntity
     Public Property FacingLeft As Boolean = False
     Public Property BossTitle As String = String.Empty
     Public Property SpriteIndex As Integer = -1
+    Public Property IsFinalBoss As Boolean = False
+    Public Property BossAttackCooldown As Single = 4.2F
+    Public Property BossAttackState As BossAttackPhase = BossAttackPhase.None
+    Public Property BossAttackTimer As Single = 0.0F
+    Public Property BossAttackDuration As Single = 0.8F
+    Public Property BossAttackIsDash As Boolean = False
+    Public Property BossTargetX As Single = 0.0F
+    Public Property BossTargetY As Single = 0.0F
+    Public Property BossBlastRadius As Single = 120.0F
+    Public Property BossDashDirX As Single = 0.0F
+    Public Property BossDashDirY As Single = 0.0F
 End Class
 
 Public Class ProjectileEntity
@@ -456,4 +499,30 @@ Public Class ParticleEntity
     Public Property Color As Color = Color.White
     Public Property Life As Single = 0.35F
     Public Property MaxLife As Single = 0.35F
+    Public Property Shape As ParticleShape = ParticleShape.Circle
+End Class
+
+Public Class SpecialPickupEntity
+    Public Property Kind As PickupKind
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property BobPhase As Single = 0.0F
+    Public Property PulsePhase As Single = 0.0F
+End Class
+
+Public Class BossShockwaveEffect
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property MaxRadius As Single = 120.0F
+    Public Property Life As Single = 0.36F
+    Public Property MaxLife As Single = 0.36F
+    Public Property Color As Color = Color.FromArgb(255, 68, 86)
+End Class
+
+Public Class FloatingBannerEntity
+    Public Property Text As String = String.Empty
+    Public Property AccentColor As Color = Color.Gold
+    Public Property BgColor As Color = Color.FromArgb(28, 22, 56)
+    Public Property Life As Single = 2.0F
+    Public Property MaxLife As Single = 2.0F
 End Class

@@ -35,9 +35,9 @@ Public Class SpriteVariant
 End Class
 
 Public Module AssetManager
-    Private Const MaxCharacterSpriteSize As Integer = 72
-    Private Const MaxEnemySpriteSize As Integer = 72
-    Private Const MaxBossSpriteSize As Integer = 120
+    Private Const MaxCharacterSpriteSize As Integer = 96
+    Private Const MaxEnemySpriteSize As Integer = 96
+    Private Const MaxBossSpriteSize As Integer = 148
     Private Const WorkingTrimLimit As Integer = 192
 
     Private ReadOnly _playablePaths As New List(Of String)()

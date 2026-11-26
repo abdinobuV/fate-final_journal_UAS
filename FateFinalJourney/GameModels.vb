@@ -40,6 +40,26 @@ Public Class StarterPreset
     Public Property AccentColor As Color
 End Class
 
+Public Class StageTheme
+    Public Property Id As String
+    Public Property Name As String
+    Public Property Subtitle As String
+    Public Property BaseColor As Color
+    Public Property TileColor As Color
+    Public Property GridMinorColor As Color
+    Public Property GridMajorColor As Color
+    Public Property AccentColor As Color
+    Public Property DecorColor As Color
+    Public Property BorderColor As Color
+End Class
+
+Public Class WorldLandmark
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single
+    Public Property VariantIndex As Integer
+End Class
+
 Public Class EvolutionRecipe
     Public Property WeaponKey As String
     Public Property PassiveKey As String
@@ -104,6 +124,57 @@ Public Module GameKeys
             .PrimaryWeaponKey = WeaponHomingSpear,
             .Description = "Homing Spear + Partner Barrage. Tombak pelacak otomatis jarak jauh.",
             .AccentColor = Color.FromArgb(245, 82, 102)
+        }
+    }
+
+    Public ReadOnly AllStages As StageTheme() = {
+        New StageTheme() With {
+            .Id = "fuyuki",
+            .Name = "Fuyuki Night",
+            .Subtitle = "Distrik kota malam & lingkaran sihir biru",
+            .BaseColor = Color.FromArgb(18, 22, 34),
+            .TileColor = Color.FromArgb(24, 29, 45),
+            .GridMinorColor = Color.FromArgb(32, 38, 58),
+            .GridMajorColor = Color.FromArgb(52, 62, 92),
+            .AccentColor = Color.FromArgb(95, 200, 255),
+            .DecorColor = Color.FromArgb(72, 130, 195),
+            .BorderColor = Color.FromArgb(95, 185, 255)
+        },
+        New StageTheme() With {
+            .Id = "avalon",
+            .Name = "Avalon Meadow",
+            .Subtitle = "Padang rumput abadi & kelopak cahaya",
+            .BaseColor = Color.FromArgb(16, 32, 28),
+            .TileColor = Color.FromArgb(22, 42, 36),
+            .GridMinorColor = Color.FromArgb(28, 52, 44),
+            .GridMajorColor = Color.FromArgb(44, 78, 66),
+            .AccentColor = Color.FromArgb(115, 235, 175),
+            .DecorColor = Color.FromArgb(255, 210, 150),
+            .BorderColor = Color.FromArgb(120, 235, 175)
+        },
+        New StageTheme() With {
+            .Id = "babylon",
+            .Name = "Babylon Citadel",
+            .Subtitle = "Pelataran batu emas & segel matahari",
+            .BaseColor = Color.FromArgb(34, 24, 20),
+            .TileColor = Color.FromArgb(45, 32, 26),
+            .GridMinorColor = Color.FromArgb(58, 42, 33),
+            .GridMajorColor = Color.FromArgb(92, 68, 46),
+            .AccentColor = Color.FromArgb(255, 205, 82),
+            .DecorColor = Color.FromArgb(230, 165, 70),
+            .BorderColor = Color.FromArgb(255, 205, 82)
+        },
+        New StageTheme() With {
+            .Id = "singularity",
+            .Name = "Singularity Void",
+            .Subtitle = "Retakan astral ungu & bintang leyline",
+            .BaseColor = Color.FromArgb(22, 14, 34),
+            .TileColor = Color.FromArgb(30, 19, 46),
+            .GridMinorColor = Color.FromArgb(42, 26, 64),
+            .GridMajorColor = Color.FromArgb(72, 44, 106),
+            .AccentColor = Color.FromArgb(220, 130, 255),
+            .DecorColor = Color.FromArgb(255, 110, 175),
+            .BorderColor = Color.FromArgb(220, 130, 255)
         }
     }
 
@@ -257,7 +328,7 @@ End Module
 Public Class PlayerEntity
     Public Property X As Single
     Public Property Y As Single
-    Public Property Radius As Single = 20.0F
+    Public Property Radius As Single = 24.0F
     Public Property HP As Integer = 100
     Public Property MaxHP As Integer = 100
     Public Property BaseSpeed As Single = 260.0F
@@ -290,9 +361,9 @@ End Class
 Public Class PartnerEntity
     Public Property X As Single
     Public Property Y As Single
-    Public Property Radius As Single = 13.0F
+    Public Property Radius As Single = 17.0F
     Public Property OrbitAngle As Single = 0.0F
-    Public Property OrbitDistance As Single = 50.0F
+    Public Property OrbitDistance As Single = 66.0F
     Public Property FacingLeft As Boolean = False
     Public Property FireCooldown As Single = 0.0F
     Public Property BobPhase As Single = 0.0F

@@ -6,6 +6,7 @@ Public Enum GameState
     Playing
     Paused
     LevelUp
+    ChestReward
     GameOver
     Victory
 End Enum
@@ -14,7 +15,13 @@ Public Enum EnemyKind
     Normal
     Fast
     Tank
+    Ranged
     Boss
+End Enum
+
+Public Enum CrateKind
+    QuartzCrystal
+    SupplyCrate
 End Enum
 
 Public Enum UpgradeKind
@@ -42,6 +49,7 @@ End Enum
 
 Public Enum PickupKind
     SuperMagnet
+    MiniChest
     BossChest
 End Enum
 
@@ -50,6 +58,37 @@ Public Enum BossAttackPhase
     Telegraphing
     Executing
 End Enum
+
+Public Enum PlayMode
+    LevelMode
+    EndlessMode
+End Enum
+
+Public Enum ServantClassKind
+    Saber
+    Archer
+    Lancer
+    Caster
+    Berserker
+End Enum
+
+Public Class ServantClassSpec
+    Public Property Kind As ServantClassKind
+    Public Property Name As String = String.Empty
+    Public Property ShortCode As String = String.Empty
+    Public Property Title As String = String.Empty
+    Public Property PassiveSummary As String = String.Empty
+    Public Property AccentColor As Color = Color.Gold
+    Public Property MaxHpBonus As Integer = 0
+    Public Property DamageBonus As Single = 0.0F
+    Public Property SpeedBonus As Single = 0.0F
+    Public Property CooldownBonus As Single = 0.0F
+    Public Property AreaBonus As Single = 0.0F
+    Public Property CritChance As Single = 0.0F
+    Public Property DashCooldownMult As Single = 1.0F
+    Public Property NpGainMult As Single = 1.0F
+    Public Property MagnetBonus As Single = 0.0F
+End Class
 
 Public Class StarterPreset
     Public Property Title As String
@@ -143,6 +182,63 @@ Public Module GameKeys
             .PrimaryWeaponKey = WeaponHomingSpear,
             .Description = "Homing Spear + Partner Barrage. Tombak pelacak otomatis jarak jauh.",
             .AccentColor = Color.FromArgb(245, 82, 102)
+        }
+    }
+
+    Public ReadOnly AllServantClasses As ServantClassSpec() = {
+        New ServantClassSpec() With {
+            .Kind = ServantClassKind.Saber,
+            .Name = "Saber",
+            .ShortCode = "SAB",
+            .Title = "Knight of the Sword",
+            .PassiveSummary = "+25 HP • +15% Area • +10% ATK",
+            .AccentColor = Color.FromArgb(88, 178, 255),
+            .MaxHpBonus = 25,
+            .DamageBonus = 0.10F,
+            .AreaBonus = 0.15F
+        },
+        New ServantClassSpec() With {
+            .Kind = ServantClassKind.Archer,
+            .Name = "Archer",
+            .ShortCode = "ARC",
+            .Title = "Bow of Independent Action",
+            .PassiveSummary = "+25% Crit (1.75x) • -10% CD",
+            .AccentColor = Color.FromArgb(245, 98, 92),
+            .CritChance = 0.25F,
+            .CooldownBonus = -0.10F
+        },
+        New ServantClassSpec() With {
+            .Kind = ServantClassKind.Lancer,
+            .Name = "Lancer",
+            .ShortCode = "LAN",
+            .Title = "Spear of Flash Step",
+            .PassiveSummary = "+18% Speed • -30% Dash CD",
+            .AccentColor = Color.FromArgb(72, 222, 185),
+            .SpeedBonus = 0.18F,
+            .DashCooldownMult = 0.70F,
+            .DamageBonus = 0.10F
+        },
+        New ServantClassSpec() With {
+            .Kind = ServantClassKind.Caster,
+            .Name = "Caster",
+            .ShortCode = "CAS",
+            .Title = "Magus of Chaldea",
+            .PassiveSummary = "+45% NP • -18% CD • +35 Mag",
+            .AccentColor = Color.FromArgb(196, 132, 255),
+            .NpGainMult = 1.45F,
+            .CooldownBonus = -0.18F,
+            .MagnetBonus = 35.0F
+        },
+        New ServantClassSpec() With {
+            .Kind = ServantClassKind.Berserker,
+            .Name = "Berserker",
+            .ShortCode = "BER",
+            .Title = "Madness Enhancement",
+            .PassiveSummary = "+40% ATK • +10% Speed • -20 HP",
+            .AccentColor = Color.FromArgb(255, 76, 112),
+            .DamageBonus = 0.40F,
+            .SpeedBonus = 0.10F,
+            .MaxHpBonus = -20
         }
     }
 
@@ -376,6 +472,11 @@ Public Class PlayerEntity
     Public Property MagnetRadius As Single = 125.0F
     Public Property InvulnTimer As Single = 0.0F
     Public Property AimAngle As Single = 0.0F
+    Public Property NpGauge As Single = 0.0F
+    Public Property GutsAvailable As Boolean = True
+    Public Property NpCutInTimer As Single = 0.0F
+    Public Property NpCutInMax As Single = 1.15F
+    Public Property NpTitle As String = "EXCALIBUR: FINAL JOURNEY"
 
     Public ReadOnly Property Weapons As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
     Public ReadOnly Property Passives As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
@@ -431,6 +532,8 @@ Public Class EnemyEntity
     Public Property BossBlastRadius As Single = 120.0F
     Public Property BossDashDirX As Single = 0.0F
     Public Property BossDashDirY As Single = 0.0F
+    Public Property FreezeTimer As Single = 0.0F
+    Public Property AttackCooldown As Single = 2.4F
 End Class
 
 Public Class ProjectileEntity
@@ -525,4 +628,56 @@ Public Class FloatingBannerEntity
     Public Property BgColor As Color = Color.FromArgb(28, 22, 56)
     Public Property Life As Single = 2.0F
     Public Property MaxLife As Single = 2.0F
+End Class
+
+Public Class WeatherParticle
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property VelX As Single
+    Public Property VelY As Single
+    Public Property Size As Single = 3.0F
+    Public Property Alpha As Integer = 160
+    Public Property Phase As Single = 0.0F
+End Class
+
+Public Class EscapePortalEntity
+    Public Property IsActive As Boolean = False
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single = 62.0F
+    Public Property ChargeProgress As Single = 0.0F
+    Public Property AnimPhase As Single = 0.0F
+End Class
+
+Public Class ChestRewardItem
+    Public Property Title As String = String.Empty
+    Public Property Category As String = String.Empty
+    Public Property DetailText As String = String.Empty
+    Public Property ShortCode As String = String.Empty
+    Public Property AccentColor As Color = Color.Gold
+    Public Property IsEvolution As Boolean = False
+    Public Property IconRect As RectangleF = RectangleF.Empty
+End Class
+
+Public Class EnemyProjectileEntity
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property VelX As Single
+    Public Property VelY As Single
+    Public Property Radius As Single = 7.5F
+    Public Property Damage As Integer = 10
+    Public Property Life As Single = 3.2F
+    Public Property Color As Color = Color.FromArgb(255, 72, 108)
+End Class
+
+Public Class DestructibleObjectEntity
+    Public Property Id As Integer
+    Public Property Kind As CrateKind
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single = 22.0F
+    Public Property HP As Integer = 36
+    Public Property MaxHP As Integer = 36
+    Public Property HitFlashTimer As Single = 0.0F
+    Public Property PulsePhase As Single = 0.0F
 End Class

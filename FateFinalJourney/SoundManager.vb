@@ -24,6 +24,7 @@ Public Module SoundManager
     Private _bossWav As Byte() = Nothing
     Private _victoryWav As Byte() = Nothing
     Private _gameOverWav As Byte() = Nothing
+    Private _npWav As Byte() = Nothing
 
     Private _activePlayer As SoundPlayer = Nothing
     Private _activeStream As MemoryStream = Nothing
@@ -68,6 +69,7 @@ Public Module SoundManager
         _bossWav = LoadOrSynthesize(Path.Combine(audioRoot, "sfx_boss.wav"), Function() CreateChordArpeggioWav(New Double() {220.0, 185.0, 220.0, 164.81}, 0.12, 0.34))
         _victoryWav = LoadOrSynthesize(Path.Combine(audioRoot, "sfx_victory.wav"), Function() CreateChordArpeggioWav(New Double() {523.25, 659.25, 783.99, 1046.5, 1318.5}, 0.11, 0.34))
         _gameOverWav = LoadOrSynthesize(Path.Combine(audioRoot, "sfx_gameover.wav"), Function() CreateSweepWav(340.0, 120.0, 0.42, 0.32))
+        _npWav = LoadOrSynthesize(Path.Combine(audioRoot, "sfx_np.wav"), Function() CreateChordArpeggioWav(New Double() {392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5}, 0.085, 0.36))
     End Sub
 
     Private Function ResolveAudioRoot() As String
@@ -169,6 +171,10 @@ Public Module SoundManager
 
     Public Sub PlayGameOver()
         PlayWavBuffer(_gameOverWav)
+    End Sub
+
+    Public Sub PlayNoblePhantasm()
+        PlayWavBuffer(_npWav)
     End Sub
 
     Private Sub PlayWavBuffer(wavBytes As Byte())

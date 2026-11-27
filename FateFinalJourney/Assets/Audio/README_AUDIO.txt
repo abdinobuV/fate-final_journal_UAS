@@ -11,6 +11,7 @@ Letakkan file audio opsional di folder Assets\Audio\ ini:
    - sfx_dash.wav     (suara saat Dash)
    - sfx_levelup.wav  (suara saat naik level)
    - sfx_boss.wav     (peringatan saat Boss / Final Boss mendekat)
+   - sfx_np.wav       (suara saat aktivasi Noble Phantasm 100%)
    - sfx_victory.wav  (suara saat Final Boss dikalahkan)
    - sfx_gameover.wav (suara saat Game Over)
 

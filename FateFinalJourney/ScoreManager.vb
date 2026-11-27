@@ -8,6 +8,7 @@ Public Class HighScoreData
     Public Property BestScore As Integer = 0
     Public Property BestTimeSeconds As Integer = 0
     Public Property BestKills As Integer = 0
+    Public Property HighestLevelCleared As Integer = 0
 End Class
 
 Public Module ScoreManager
@@ -42,6 +43,8 @@ Public Module ScoreManager
                         data.BestTimeSeconds = Math.Max(0, value)
                     Case "BestKills"
                         data.BestKills = Math.Max(0, value)
+                    Case "HighestLevelCleared"
+                        data.HighestLevelCleared = Math.Max(0, value)
                 End Select
             Next
         Catch
@@ -55,13 +58,23 @@ Public Module ScoreManager
             Dim lines As String() = {
                 String.Format(CultureInfo.InvariantCulture, "BestScore={0}", data.BestScore),
                 String.Format(CultureInfo.InvariantCulture, "BestTimeSeconds={0}", data.BestTimeSeconds),
-                String.Format(CultureInfo.InvariantCulture, "BestKills={0}", data.BestKills)
+                String.Format(CultureInfo.InvariantCulture, "BestKills={0}", data.BestKills),
+                String.Format(CultureInfo.InvariantCulture, "HighestLevelCleared={0}", data.HighestLevelCleared)
             }
             File.WriteAllLines(HighScoreFilePath, lines)
         Catch
             ' Ignore non-fatal disk write failures
         End Try
     End Sub
+
+    Public Function TryUpdateLevelCleared(clearedLevel As Integer, currentRecord As HighScoreData) As Boolean
+        If clearedLevel > currentRecord.HighestLevelCleared Then
+            currentRecord.HighestLevelCleared = clearedLevel
+            SaveHighScore(currentRecord)
+            Return True
+        End If
+        Return False
+    End Function
 
     Public Function TryUpdateHighScore(score As Integer, elapsedSeconds As Single, kills As Integer, currentRecord As HighScoreData) As Boolean
         Dim timeSec As Integer = Math.Max(0, CInt(Math.Floor(elapsedSeconds)))

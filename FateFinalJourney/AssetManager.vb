@@ -35,7 +35,8 @@ Public Class SpriteVariant
 End Class
 
 Public Module AssetManager
-    Private Const MaxCharacterSpriteSize As Integer = 96
+    Private Const MaxCharacterSpriteSize As Integer = 144
+    Private Const MaxMenuSpriteSize As Integer = 420
     Private Const MaxEnemySpriteSize As Integer = 96
     Private Const MaxBossSpriteSize As Integer = 148
     Private Const WorkingTrimLimit As Integer = 192
@@ -49,6 +50,8 @@ Public Module AssetManager
     Private _backgroundImage As Bitmap = Nothing
     Private _playerVariant As SpriteVariant = Nothing
     Private _partnerVariant As SpriteVariant = Nothing
+    Private _playerMenuVariant As SpriteVariant = Nothing
+    Private _partnerMenuVariant As SpriteVariant = Nothing
     Private _sessionBossVariant As SpriteVariant = Nothing
     Private _playerSpriteIndex As Integer = 0
     Private _partnerSpriteIndex As Integer = 0
@@ -62,6 +65,18 @@ Public Module AssetManager
     Public ReadOnly Property PartnerVariant As SpriteVariant
         Get
             Return _partnerVariant
+        End Get
+    End Property
+
+    Public ReadOnly Property PlayerMenuVariant As SpriteVariant
+        Get
+            Return _playerMenuVariant
+        End Get
+    End Property
+
+    Public ReadOnly Property PartnerMenuVariant As SpriteVariant
+        Get
+            Return _partnerMenuVariant
         End Get
     End Property
 
@@ -267,6 +282,10 @@ Public Module AssetManager
             _playerVariant.Dispose()
             _playerVariant = Nothing
         End If
+        If _playerMenuVariant IsNot Nothing Then
+            _playerMenuVariant.Dispose()
+            _playerMenuVariant = Nothing
+        End If
 
         Dim src As List(Of String) = GetCharacterSourcePaths()
         If src.Count = 0 Then
@@ -276,12 +295,20 @@ Public Module AssetManager
         If bmp IsNot Nothing Then
             _playerVariant = CreateSpriteVariant(bmp)
         End If
+        Dim menuBmp As Bitmap = LoadProcessedSprite(src(_playerSpriteIndex), MaxMenuSpriteSize)
+        If menuBmp IsNot Nothing Then
+            _playerMenuVariant = CreateSpriteVariant(menuBmp)
+        End If
     End Sub
 
     Private Sub ReloadPartnerSprite()
         If _partnerVariant IsNot Nothing Then
             _partnerVariant.Dispose()
             _partnerVariant = Nothing
+        End If
+        If _partnerMenuVariant IsNot Nothing Then
+            _partnerMenuVariant.Dispose()
+            _partnerMenuVariant = Nothing
         End If
 
         Dim src As List(Of String) = GetCharacterSourcePaths()
@@ -291,6 +318,10 @@ Public Module AssetManager
         Dim bmp As Bitmap = LoadProcessedSprite(src(_partnerSpriteIndex), MaxCharacterSpriteSize)
         If bmp IsNot Nothing Then
             _partnerVariant = CreateSpriteVariant(bmp)
+        End If
+        Dim menuBmp As Bitmap = LoadProcessedSprite(src(_partnerSpriteIndex), MaxMenuSpriteSize)
+        If menuBmp IsNot Nothing Then
+            _partnerMenuVariant = CreateSpriteVariant(menuBmp)
         End If
     End Sub
 
@@ -373,6 +404,14 @@ Public Module AssetManager
             _partnerVariant.Dispose()
             _partnerVariant = Nothing
         End If
+        If _playerMenuVariant IsNot Nothing Then
+            _playerMenuVariant.Dispose()
+            _playerMenuVariant = Nothing
+        End If
+        If _partnerMenuVariant IsNot Nothing Then
+            _partnerMenuVariant.Dispose()
+            _partnerMenuVariant = Nothing
+        End If
         If _backgroundImage IsNot Nothing Then
             _backgroundImage.Dispose()
             _backgroundImage = Nothing
@@ -450,9 +489,18 @@ Public Module AssetManager
                     End Using
 
                     Dim trimRect As Rectangle = FindNonTransparentBounds(workBmp)
-                    Dim finalScale As Single = Math.Min(1.0F, Math.Min(CSng(maxDim) / CSng(trimRect.Width), CSng(maxDim) / CSng(trimRect.Height)))
-                    Dim dstW As Integer = Math.Max(1, CInt(Math.Round(CSng(trimRect.Width) * finalScale)))
-                    Dim dstH As Integer = Math.Max(1, CInt(Math.Round(CSng(trimRect.Height) * finalScale)))
+                    Dim invScaleX As Single = CSng(srcImg.Width) / CSng(workW)
+                    Dim invScaleY As Single = CSng(srcImg.Height) / CSng(workH)
+                    Dim srcX As Integer = Math.Max(0, CInt(Math.Floor(CSng(trimRect.X) * invScaleX)) - 1)
+                    Dim srcY As Integer = Math.Max(0, CInt(Math.Floor(CSng(trimRect.Y) * invScaleY)) - 1)
+                    Dim srcRight As Integer = Math.Min(srcImg.Width, CInt(Math.Ceiling(CSng(trimRect.Right) * invScaleX)) + 1)
+                    Dim srcBottom As Integer = Math.Min(srcImg.Height, CInt(Math.Ceiling(CSng(trimRect.Bottom) * invScaleY)) + 1)
+                    Dim srcW As Integer = Math.Max(1, srcRight - srcX)
+                    Dim srcH As Integer = Math.Max(1, srcBottom - srcY)
+
+                    Dim finalScale As Single = Math.Min(1.0F, Math.Min(CSng(maxDim) / CSng(srcW), CSng(maxDim) / CSng(srcH)))
+                    Dim dstW As Integer = Math.Max(1, CInt(Math.Round(CSng(srcW) * finalScale)))
+                    Dim dstH As Integer = Math.Max(1, CInt(Math.Round(CSng(srcH) * finalScale)))
 
                     Dim result As New Bitmap(dstW, dstH, PixelFormat.Format32bppPArgb)
                     Using g As Graphics = Graphics.FromImage(result),
@@ -464,9 +512,9 @@ Public Module AssetManager
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality
                         attr.SetWrapMode(WrapMode.TileFlipXY)
 
-                        g.DrawImage(workBmp,
+                        g.DrawImage(srcImg,
                                     New Rectangle(0, 0, dstW, dstH),
-                                    trimRect.X, trimRect.Y, trimRect.Width, trimRect.Height,
+                                    srcX, srcY, srcW, srcH,
                                     GraphicsUnit.Pixel,
                                     attr)
                     End Using
@@ -546,13 +594,11 @@ Public Module AssetManager
             drawH *= shrink
         End If
 
-        Dim ix As Integer = CInt(Math.Round(centerX - drawW * 0.5F))
-        Dim iy As Integer = CInt(Math.Round(centerY - drawH * 0.5F))
-        Dim iw As Integer = Math.Max(1, CInt(Math.Round(drawW)))
-        Dim ih As Integer = Math.Max(1, CInt(Math.Round(drawH)))
+        Dim fx As Single = centerX - drawW * 0.5F
+        Dim fy As Single = centerY - drawH * 0.5F
 
         If opacity >= 0.999F Then
-            g.DrawImage(bmp, ix, iy, iw, ih)
+            g.DrawImage(bmp, fx, fy, drawW, drawH)
         Else
             Dim matrix As New ColorMatrix(New Single()() {
                 New Single() {1.0F, 0.0F, 0.0F, 0.0F, 0.0F},
@@ -561,9 +607,14 @@ Public Module AssetManager
                 New Single() {0.0F, 0.0F, 0.0F, Math.Clamp(opacity, 0.0F, 1.0F), 0.0F},
                 New Single() {0.0F, 0.0F, 0.0F, 0.0F, 1.0F}
             })
+            Dim destPts As PointF() = {
+                New PointF(fx, fy),
+                New PointF(fx + drawW, fy),
+                New PointF(fx, fy + drawH)
+            }
             Using attr As New ImageAttributes()
                 attr.SetColorMatrix(matrix, ColorMatrixFlag.Default, ColorAdjustType.Bitmap)
-                g.DrawImage(bmp, New Rectangle(ix, iy, iw, ih), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, attr)
+                g.DrawImage(bmp, destPts, New RectangleF(0.0F, 0.0F, CSng(bmp.Width), CSng(bmp.Height)), GraphicsUnit.Pixel, attr)
             End Using
         End If
     End Sub

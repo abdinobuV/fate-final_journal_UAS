@@ -3,6 +3,8 @@ Option Explicit On
 
 Public Enum GameState
     MainMenu
+    PlayerSelect
+    Shop
     Playing
     Paused
     LevelUp
@@ -127,6 +129,17 @@ Public Class EvolutionRecipe
     Public Property AccentColor As Color
 End Class
 
+Public Class MetaUpgradeSpec
+    Public Property Id As String = String.Empty
+    Public Property Name As String = String.Empty
+    Public Property ShortCode As String = String.Empty
+    Public Property MaxLevel As Integer = 5
+    Public Property BaseCost As Integer = 150
+    Public Property CostStep As Integer = 150
+    Public Property EffectPerLevel As String = String.Empty
+    Public Property AccentColor As Color = Color.Gold
+End Class
+
 Public Module GameKeys
     Public Const WeaponExcalibur As String = "Excalibur Slash"
     Public Const WeaponManaOrb As String = "Mana Orb"
@@ -168,19 +181,19 @@ Public Module GameKeys
         New StarterPreset() With {
             .Title = "Saber Vanguard",
             .PrimaryWeaponKey = WeaponExcalibur,
-            .Description = "Excalibur Slash + Partner Barrage. Kuat untuk tebasan jarak dekat.",
+            .Description = "Excalibur Slash + Partner Barrage. Strong close-range crescent slashes.",
             .AccentColor = Color.FromArgb(245, 205, 78)
         },
         New StarterPreset() With {
             .Title = "Astral Guardian",
             .PrimaryWeaponKey = WeaponManaOrb,
-            .Description = "Mana Orb + Partner Barrage. Bola energi berputar melindungi badan.",
+            .Description = "Mana Orb + Partner Barrage. Orbiting energy orbs protect your flank.",
             .AccentColor = Color.FromArgb(95, 205, 255)
         },
         New StarterPreset() With {
             .Title = "Crimson Hunter",
             .PrimaryWeaponKey = WeaponHomingSpear,
-            .Description = "Homing Spear + Partner Barrage. Tombak pelacak otomatis jarak jauh.",
+            .Description = "Homing Spear + Partner Barrage. Auto-seeking long-range spears.",
             .AccentColor = Color.FromArgb(245, 82, 102)
         }
     }
@@ -242,11 +255,74 @@ Public Module GameKeys
         }
     }
 
+    Public ReadOnly AllMetaUpgrades As MetaUpgradeSpec() = {
+        New MetaUpgradeSpec() With {
+            .Id = "hp",
+            .Name = "Max HP Up",
+            .ShortCode = "HP+",
+            .MaxLevel = 5,
+            .BaseCost = 150,
+            .CostStep = 150,
+            .EffectPerLevel = "+15 Max HP per level",
+            .AccentColor = Color.FromArgb(95, 228, 145)
+        },
+        New MetaUpgradeSpec() With {
+            .Id = "atk",
+            .Name = "Base Attack Up",
+            .ShortCode = "ATK+",
+            .MaxLevel = 5,
+            .BaseCost = 180,
+            .CostStep = 180,
+            .EffectPerLevel = "+8% All Damage per level",
+            .AccentColor = Color.FromArgb(255, 115, 95)
+        },
+        New MetaUpgradeSpec() With {
+            .Id = "spd",
+            .Name = "Agility Up",
+            .ShortCode = "SPD+",
+            .MaxLevel = 5,
+            .BaseCost = 150,
+            .CostStep = 150,
+            .EffectPerLevel = "+6% Move Speed per level",
+            .AccentColor = Color.FromArgb(100, 225, 255)
+        },
+        New MetaUpgradeSpec() With {
+            .Id = "np",
+            .Name = "NP Charge Up",
+            .ShortCode = "NP+",
+            .MaxLevel = 5,
+            .BaseCost = 200,
+            .CostStep = 200,
+            .EffectPerLevel = "+12% NP Gain Rate per level",
+            .AccentColor = Color.FromArgb(255, 215, 78)
+        },
+        New MetaUpgradeSpec() With {
+            .Id = "mag",
+            .Name = "Quartz Magnet",
+            .ShortCode = "MAG+",
+            .MaxLevel = 5,
+            .BaseCost = 140,
+            .CostStep = 140,
+            .EffectPerLevel = "+20px Pickup Radius per level",
+            .AccentColor = Color.FromArgb(196, 138, 255)
+        },
+        New MetaUpgradeSpec() With {
+            .Id = "guts",
+            .Name = "Extra Guts",
+            .ShortCode = "GUTS",
+            .MaxLevel = 2,
+            .BaseCost = 450,
+            .CostStep = 650,
+            .EffectPerLevel = "+1 Extra Guts Revive per run",
+            .AccentColor = Color.FromArgb(255, 180, 72)
+        }
+    }
+
     Public ReadOnly AllStages As StageTheme() = {
         New StageTheme() With {
             .Id = "chaldea",
             .Name = "Chaldea Snow",
-            .Subtitle = "Padang salju terang Chaldea dengan kristal es",
+            .Subtitle = "Bright Chaldea snowfield with ice crystals",
             .BaseColor = Color.FromArgb(228, 238, 248),
             .TileColor = Color.FromArgb(216, 230, 244),
             .GridMinorColor = Color.FromArgb(196, 214, 234),
@@ -259,7 +335,7 @@ Public Module GameKeys
         New StageTheme() With {
             .Id = "fuyuki",
             .Name = "Fuyuki Night",
-            .Subtitle = "Distrik kota malam & lingkaran sihir biru",
+            .Subtitle = "Night city district & blue magic circles",
             .BaseColor = Color.FromArgb(18, 22, 34),
             .TileColor = Color.FromArgb(24, 29, 45),
             .GridMinorColor = Color.FromArgb(32, 38, 58),
@@ -271,7 +347,7 @@ Public Module GameKeys
         New StageTheme() With {
             .Id = "avalon",
             .Name = "Avalon Meadow",
-            .Subtitle = "Padang rumput abadi & kelopak cahaya",
+            .Subtitle = "Eternal meadow & luminous petals",
             .BaseColor = Color.FromArgb(16, 32, 28),
             .TileColor = Color.FromArgb(22, 42, 36),
             .GridMinorColor = Color.FromArgb(28, 52, 44),
@@ -283,7 +359,7 @@ Public Module GameKeys
         New StageTheme() With {
             .Id = "babylon",
             .Name = "Babylon Citadel",
-            .Subtitle = "Pelataran batu emas & segel matahari",
+            .Subtitle = "Golden stone courtyard & sun seals",
             .BaseColor = Color.FromArgb(34, 24, 20),
             .TileColor = Color.FromArgb(45, 32, 26),
             .GridMinorColor = Color.FromArgb(58, 42, 33),
@@ -295,7 +371,7 @@ Public Module GameKeys
         New StageTheme() With {
             .Id = "singularity",
             .Name = "Singularity Void",
-            .Subtitle = "Retakan astral ungu & bintang leyline",
+            .Subtitle = "Purple astral rift & leyline stars",
             .BaseColor = Color.FromArgb(22, 14, 34),
             .TileColor = Color.FromArgb(30, 19, 46),
             .GridMinorColor = Color.FromArgb(42, 26, 64),
@@ -305,6 +381,66 @@ Public Module GameKeys
             .BorderColor = Color.FromArgb(220, 130, 255)
         }
     }
+
+    Public Function GetPresetDescription(preset As StarterPreset, isIndonesian As Boolean) As String
+        If Not isIndonesian Then
+            Return preset.Description
+        End If
+        Select Case preset.PrimaryWeaponKey
+            Case WeaponExcalibur
+                Return "Excalibur Slash + Partner Barrage. Kuat untuk tebasan jarak dekat."
+            Case WeaponManaOrb
+                Return "Mana Orb + Partner Barrage. Bola energi berputar melindungi badan."
+            Case WeaponHomingSpear
+                Return "Homing Spear + Partner Barrage. Tombak pelacak otomatis jarak jauh."
+            Case Else
+                Return preset.Description
+        End Select
+    End Function
+
+    Public Function GetStageSubtitle(stage As StageTheme, isIndonesian As Boolean) As String
+        If Not isIndonesian Then
+            Return stage.Subtitle
+        End If
+        Select Case stage.Id
+            Case "chaldea" : Return "Padang salju terang Chaldea dengan kristal es"
+            Case "fuyuki" : Return "Distrik kota malam & lingkaran sihir biru"
+            Case "avalon" : Return "Padang rumput abadi & kelopak cahaya"
+            Case "babylon" : Return "Pelataran batu emas & segel matahari"
+            Case "singularity" : Return "Retakan astral ungu & bintang leyline"
+            Case Else : Return stage.Subtitle
+        End Select
+    End Function
+
+    Public Function GetMetaUpgradeName(spec As MetaUpgradeSpec, isIndonesian As Boolean) As String
+        If Not isIndonesian Then
+            Return spec.Name
+        End If
+        Select Case spec.Id
+            Case "hp" : Return "Tambah Max HP"
+            Case "atk" : Return "Serangan Dasar"
+            Case "spd" : Return "Kelincahan"
+            Case "np" : Return "Pengisian NP"
+            Case "mag" : Return "Magnet Quartz"
+            Case "guts" : Return "Ekstra Guts"
+            Case Else : Return spec.Name
+        End Select
+    End Function
+
+    Public Function GetMetaUpgradeEffect(spec As MetaUpgradeSpec, isIndonesian As Boolean) As String
+        If Not isIndonesian Then
+            Return spec.EffectPerLevel
+        End If
+        Select Case spec.Id
+            Case "hp" : Return "+15 Max HP per level"
+            Case "atk" : Return "+8% Semua Damage per level"
+            Case "spd" : Return "+6% Kecepatan Gerak per level"
+            Case "np" : Return "+12% Laju Isi NP per level"
+            Case "mag" : Return "+20px Radius Magnet per level"
+            Case "guts" : Return "+1 Ekstra Revive Guts per run"
+            Case Else : Return spec.EffectPerLevel
+        End Select
+    End Function
 
     Public ReadOnly AllEvolutions As EvolutionRecipe() = {
         New EvolutionRecipe() With {
@@ -473,7 +609,12 @@ Public Class PlayerEntity
     Public Property InvulnTimer As Single = 0.0F
     Public Property AimAngle As Single = 0.0F
     Public Property NpGauge As Single = 0.0F
-    Public Property GutsAvailable As Boolean = True
+    Public Property GutsRemaining As Integer = 1
+    Public ReadOnly Property GutsAvailable As Boolean
+        Get
+            Return GutsRemaining > 0
+        End Get
+    End Property
     Public Property NpCutInTimer As Single = 0.0F
     Public Property NpCutInMax As Single = 1.15F
     Public Property NpTitle As String = "EXCALIBUR: FINAL JOURNEY"

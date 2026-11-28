@@ -175,6 +175,9 @@ Public Class Form1
     Private _stageNextRect As RectangleF = RectangleF.Empty
     Private _muteButtonRect As RectangleF = RectangleF.Empty
     Private _langButtonRect As RectangleF = RectangleF.Empty
+    Private _bgmSliderRect As RectangleF = RectangleF.Empty
+    Private _sfxSliderRect As RectangleF = RectangleF.Empty
+    Private _draggingSlider As Integer = 0
     Private _hudPauseRect As RectangleF = RectangleF.Empty
     Private _hudNpButtonRect As RectangleF = RectangleF.Empty
     Private _pauseResumeRect As RectangleF = RectangleF.Empty
@@ -242,10 +245,13 @@ Public Class Form1
             ' Ignore non-fatal icon load failure
         End Try
 
+        _highScore = ScoreManager.LoadHighScore()
         AssetManager.Initialize()
         SoundManager.Initialize()
-        SoundManager.StartBgm()
-        _highScore = ScoreManager.LoadHighScore()
+        SoundManager.BgmVolume = CSng(_highScore.BgmVolume) / 100.0F
+        SoundManager.SfxVolume = CSng(_highScore.SfxVolume) / 100.0F
+        SoundManager.IsMuted = _highScore.AudioMuted
+        SoundManager.SetBgmTrack(BgmTrack.Title)
         ScoreManager.SyncMilestonePairUnlocks(_highScore)
         _selectedPairIndex = GameKeys.FindPairIndexById(_highScore.SelectedPairId)
         If Not ScoreManager.IsPairUnlocked(_highScore, GameKeys.AllMasterServantPairs(_selectedPairIndex)) Then
@@ -547,7 +553,7 @@ Public Class Form1
             Return
         End If
         If e.KeyCode = Keys.U Then
-            SoundManager.ToggleMute()
+            ToggleAudioMute()
             MyBase.OnKeyDown(e)
             Return
         End If
@@ -628,45 +634,52 @@ Public Class Form1
                         _selectedPairIndex = _previewPairIndex
                         _highScore.SelectedPairId = pPair.Id
                         ScoreManager.SaveHighScore(_highScore)
-                        SoundManager.PlayLevelUp()
+                        SoundManager.PlayUiUnlock()
+                    Else
+                        SoundManager.PlayUiError()
                     End If
                 ElseIf e.KeyCode = Keys.Left OrElse e.KeyCode = Keys.A Then
                     SelectPairForPreview(_previewPairIndex - 1)
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.Right OrElse e.KeyCode = Keys.D Then
                     SelectPairForPreview(_previewPairIndex + 1)
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode >= Keys.D1 AndAlso e.KeyCode <= Keys.D8 Then
                     SelectPairForPreview(CInt(e.KeyCode - Keys.D1))
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode >= Keys.NumPad1 AndAlso e.KeyCode <= Keys.NumPad8 Then
                     SelectPairForPreview(CInt(e.KeyCode - Keys.NumPad1))
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.B OrElse e.KeyCode = Keys.Return Then
                     Dim pPair As MasterServantPairSpec = GetPreviewPair()
                     If ScoreManager.TryBuyPairUnlock(_highScore, pPair) Then
                         _selectedPairIndex = _previewPairIndex
                         _highScore.SelectedPairId = pPair.Id
                         ScoreManager.SaveHighScore(_highScore)
-                        SoundManager.PlayLevelUp()
+                        SoundManager.PlayUiUnlock()
+                    Else
+                        SoundManager.PlayUiError()
                     End If
                 ElseIf e.KeyCode = Keys.P Then
                     _gameState = GameState.Profile
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.Q OrElse e.KeyCode = Keys.E Then
                     If GetPreviewPair().UsesGenderToggle Then
                         ApplyMasterGender(If(String.Equals(_highScore.MasterGender, "Male", StringComparison.OrdinalIgnoreCase), "Female", "Male"))
-                        SoundManager.PlayDash()
+                        SoundManager.PlayUiClick()
                     End If
                 ElseIf e.KeyCode = Keys.H Then
                     _gameState = GameState.Shop
+                    SoundManager.PlayUiClick()
                 End If
 
             Case GameState.Shop
                 If e.KeyCode = Keys.Escape OrElse e.KeyCode = Keys.H OrElse e.KeyCode = Keys.M Then
                     _gameState = GameState.MainMenu
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.R Then
                     If ScoreManager.RefundAllMetaUpgrades(_highScore) > 0 Then
-                        SoundManager.PlayLevelUp()
+                        SoundManager.PlayUiUnlock()
                     End If
                 Else
                     Dim shopIdx As Integer = -1
@@ -685,7 +698,9 @@ Public Class Form1
                     End If
                     If shopIdx >= 0 AndAlso shopIdx < GameKeys.AllMetaUpgrades.Length Then
                         If ScoreManager.TryBuyMetaUpgrade(_highScore, GameKeys.AllMetaUpgrades(shopIdx)) Then
-                            SoundManager.PlayLevelUp()
+                            SoundManager.PlayUiUnlock()
+                        Else
+                            SoundManager.PlayUiError()
                         End If
                     End If
                 End If
@@ -693,16 +708,20 @@ Public Class Form1
             Case GameState.Missions
                 If e.KeyCode = Keys.Escape OrElse e.KeyCode = Keys.M OrElse e.KeyCode = Keys.Back Then
                     _gameState = GameState.MainMenu
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.Tab Then
                     _missionsTabIndex = If(_missionsTabIndex = 0, 1, 0)
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.D1 OrElse e.KeyCode = Keys.NumPad1 Then
                     _missionsTabIndex = 0
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.D2 OrElse e.KeyCode = Keys.NumPad2 Then
                     _missionsTabIndex = 1
+                    SoundManager.PlayUiClick()
                 ElseIf _missionsTabIndex = 0 Then
                     If e.KeyCode = Keys.C Then
                         If ScoreManager.ClaimAllMissions(_highScore) > 0 Then
-                            SoundManager.PlayLevelUp()
+                            SoundManager.PlayUiUnlock()
                         End If
                     ElseIf e.KeyCode = Keys.Up Then
                         _missionsScrollTarget = Math.Clamp(_missionsScrollTarget - 80.0F, 0.0F, _missionsScrollMax)
@@ -712,21 +731,24 @@ Public Class Form1
                 Else
                     If e.KeyCode = Keys.Left OrElse e.KeyCode = Keys.A Then
                         _codexPageIndex = Math.Max(0, _codexPageIndex - 1)
+                        SoundManager.PlayUiClick()
                     ElseIf e.KeyCode = Keys.Right OrElse e.KeyCode = Keys.D Then
                         Dim maxPages As Integer = Math.Max(1, (GetFilteredCodexIds().Count + 14) \ 15)
                         _codexPageIndex = Math.Min(maxPages - 1, _codexPageIndex + 1)
+                        SoundManager.PlayUiClick()
                     End If
                 End If
 
             Case GameState.Profile
                 If e.KeyCode = Keys.Escape OrElse e.KeyCode = Keys.M OrElse e.KeyCode = Keys.Back OrElse e.KeyCode = Keys.P Then
                     _gameState = GameState.MainMenu
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.D1 OrElse e.KeyCode = Keys.NumPad1 OrElse e.KeyCode = Keys.Left OrElse e.KeyCode = Keys.A Then
                     ApplyMasterGender("Female")
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.D2 OrElse e.KeyCode = Keys.NumPad2 OrElse e.KeyCode = Keys.Right OrElse e.KeyCode = Keys.D Then
                     ApplyMasterGender("Male")
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 End If
 
             Case GameState.Playing
@@ -757,7 +779,7 @@ Public Class Form1
                 If e.KeyCode = Keys.S AndAlso _shuffleRemaining > 0 Then
                     _shuffleRemaining -= 1
                     BuildUpgradeOptions()
-                    SoundManager.PlayDash()
+                    SoundManager.PlayUiClick()
                 ElseIf e.KeyCode = Keys.X AndAlso _skipRemaining > 0 Then
                     SkipLevelUpChoice()
                 Else
@@ -801,7 +823,24 @@ Public Class Form1
 
     Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
         _mousePos = New PointF(CSng(e.X), CSng(e.Y))
+        If _draggingSlider <> 0 AndAlso (e.Button And MouseButtons.Left) = MouseButtons.Left Then
+            ApplySliderAtX(_draggingSlider, CSng(e.X))
+        ElseIf _draggingSlider <> 0 AndAlso (e.Button And MouseButtons.Left) = MouseButtons.None Then
+            _draggingSlider = 0
+            ScoreManager.SaveHighScore(_highScore)
+        End If
         MyBase.OnMouseMove(e)
+    End Sub
+
+    Protected Overrides Sub OnMouseUp(e As MouseEventArgs)
+        If _draggingSlider <> 0 Then
+            If _draggingSlider = 2 Then
+                SoundManager.PlayUiClick()
+            End If
+            _draggingSlider = 0
+            ScoreManager.SaveHighScore(_highScore)
+        End If
+        MyBase.OnMouseUp(e)
     End Sub
 
     Protected Overrides Sub OnMouseWheel(e As MouseEventArgs)
@@ -828,14 +867,37 @@ Public Class Form1
             _mousePos = clickPt
 
             If _muteButtonRect.Contains(clickPt) Then
-                SoundManager.ToggleMute()
+                ToggleAudioMute()
                 MyBase.OnMouseDown(e)
                 Return
             End If
             If _langButtonRect.Contains(clickPt) Then
                 ToggleLanguage()
+                SoundManager.PlayUiClick()
                 MyBase.OnMouseDown(e)
                 Return
+            End If
+            If _gameState = GameState.Paused OrElse _gameState = GameState.Profile Then
+                If Not _bgmSliderRect.IsEmpty Then
+                    Dim bgmHit As RectangleF = _bgmSliderRect
+                    bgmHit.Inflate(6.0F, 9.0F)
+                    If bgmHit.Contains(clickPt) Then
+                        _draggingSlider = 1
+                        ApplySliderAtX(1, clickPt.X)
+                        MyBase.OnMouseDown(e)
+                        Return
+                    End If
+                End If
+                If Not _sfxSliderRect.IsEmpty Then
+                    Dim sfxHit As RectangleF = _sfxSliderRect
+                    sfxHit.Inflate(6.0F, 9.0F)
+                    If sfxHit.Contains(clickPt) Then
+                        _draggingSlider = 2
+                        ApplySliderAtX(2, clickPt.X)
+                        MyBase.OnMouseDown(e)
+                        Return
+                    End If
+                End If
             End If
 
             Select Case _gameState
@@ -921,7 +983,9 @@ Public Class Form1
                             _selectedPairIndex = _previewPairIndex
                             _highScore.SelectedPairId = previewPair.Id
                             ScoreManager.SaveHighScore(_highScore)
-                            SoundManager.PlayLevelUp()
+                            SoundManager.PlayUiUnlock()
+                        Else
+                            SoundManager.PlayUiError()
                         End If
                     ElseIf _playerSelectConfirmRect.Contains(clickPt) Then
                         If ScoreManager.IsPairUnlocked(_highScore, previewPair) Then
@@ -933,19 +997,21 @@ Public Class Form1
                             _selectedPairIndex = _previewPairIndex
                             _highScore.SelectedPairId = previewPair.Id
                             ScoreManager.SaveHighScore(_highScore)
-                            SoundManager.PlayLevelUp()
+                            SoundManager.PlayUiUnlock()
+                        Else
+                            SoundManager.PlayUiError()
                         End If
                     ElseIf _carouselPrevRect.Contains(clickPt) Then
                         SelectPairForPreview(_previewPairIndex - 1)
-                        SoundManager.PlayDash()
+                        SoundManager.PlayUiClick()
                     ElseIf _carouselNextRect.Contains(clickPt) Then
                         SelectPairForPreview(_previewPairIndex + 1)
-                        SoundManager.PlayDash()
+                        SoundManager.PlayUiClick()
                     Else
                         For i As Integer = 0 To _pairCardRects.Length - 1
                             If _pairCardRects(i).Contains(clickPt) Then
                                 SelectPairForPreview(i)
-                                SoundManager.PlayDash()
+                                SoundManager.PlayUiClick()
                                 Exit For
                             End If
                         Next
@@ -954,16 +1020,19 @@ Public Class Form1
                 Case GameState.Shop
                     If _shopBackButtonRect.Contains(clickPt) Then
                         _gameState = GameState.MainMenu
+                        SoundManager.PlayUiClick()
                     ElseIf _shopRefundButtonRect.Contains(clickPt) Then
                         If ScoreManager.RefundAllMetaUpgrades(_highScore) > 0 Then
-                            SoundManager.PlayLevelUp()
+                            SoundManager.PlayUiUnlock()
                         End If
                     Else
                         Dim cardCount As Integer = Math.Min(_shopCardRects.Length, GameKeys.AllMetaUpgrades.Length)
                         For i As Integer = 0 To cardCount - 1
                             If _shopCardRects(i).Contains(clickPt) Then
                                 If ScoreManager.TryBuyMetaUpgrade(_highScore, GameKeys.AllMetaUpgrades(i)) Then
-                                    SoundManager.PlayLevelUp()
+                                    SoundManager.PlayUiUnlock()
+                                Else
+                                    SoundManager.PlayUiError()
                                 End If
                                 Exit For
                             End If
@@ -973,14 +1042,17 @@ Public Class Form1
                 Case GameState.Missions
                     If _missionsBackRect.Contains(clickPt) Then
                         _gameState = GameState.MainMenu
+                        SoundManager.PlayUiClick()
                     ElseIf _missionsTabMissionsRect.Contains(clickPt) Then
                         _missionsTabIndex = 0
+                        SoundManager.PlayUiClick()
                     ElseIf _missionsTabCodexRect.Contains(clickPt) Then
                         _missionsTabIndex = 1
+                        SoundManager.PlayUiClick()
                     ElseIf _missionsTabIndex = 0 Then
                         If _missionsClaimAllRect.Contains(clickPt) Then
                             If ScoreManager.ClaimAllMissions(_highScore) > 0 Then
-                                SoundManager.PlayLevelUp()
+                                SoundManager.PlayUiUnlock()
                             End If
                         ElseIf _missionsScrollbarRect.Contains(clickPt) AndAlso _missionsScrollMax > 0.0F Then
                             Dim ratio As Single = Math.Clamp((clickPt.Y - _missionsScrollbarRect.Y) / Math.Max(1.0F, _missionsScrollbarRect.Height), 0.0F, 1.0F)
@@ -989,7 +1061,7 @@ Public Class Form1
                             For Each btn In _missionClaimButtons
                                 If btn.Rect.Contains(clickPt) Then
                                     If ScoreManager.TryClaimMission(_highScore, btn.Spec) > 0 Then
-                                        SoundManager.PlayLevelUp()
+                                        SoundManager.PlayUiUnlock()
                                     End If
                                     Exit For
                                 End If
@@ -999,32 +1071,39 @@ Public Class Form1
                         If _codexFilterAllRect.Contains(clickPt) Then
                             _codexFilterIndex = 0
                             _codexPageIndex = 0
+                            SoundManager.PlayUiClick()
                         ElseIf _codexFilterUnlockedRect.Contains(clickPt) Then
                             _codexFilterIndex = 1
                             _codexPageIndex = 0
+                            SoundManager.PlayUiClick()
                         ElseIf _codexFilterLockedRect.Contains(clickPt) Then
                             _codexFilterIndex = 2
                             _codexPageIndex = 0
+                            SoundManager.PlayUiClick()
                         ElseIf _codexPrevPageRect.Contains(clickPt) Then
                             _codexPageIndex = Math.Max(0, _codexPageIndex - 1)
+                            SoundManager.PlayUiClick()
                         ElseIf _codexNextPageRect.Contains(clickPt) Then
                             Dim maxPages As Integer = Math.Max(1, (GetFilteredCodexIds().Count + 14) \ 15)
                             _codexPageIndex = Math.Min(maxPages - 1, _codexPageIndex + 1)
+                            SoundManager.PlayUiClick()
                         End If
                     End If
 
                 Case GameState.Profile
                     If _profileBackRect.Contains(clickPt) Then
                         _gameState = GameState.MainMenu
+                        SoundManager.PlayUiClick()
                     ElseIf _profileSelectPairRect.Contains(clickPt) AndAlso Not _profileSelectPairRect.IsEmpty Then
                         _previewPairIndex = _selectedPairIndex
                         _gameState = GameState.PlayerSelect
+                        SoundManager.PlayUiClick()
                     ElseIf _profileFemaleCardRect.Contains(clickPt) Then
                         ApplyMasterGender("Female")
-                        SoundManager.PlayDash()
+                        SoundManager.PlayUiClick()
                     ElseIf _profileMaleCardRect.Contains(clickPt) Then
                         ApplyMasterGender("Male")
-                        SoundManager.PlayDash()
+                        SoundManager.PlayUiClick()
                     End If
 
                 Case GameState.Playing
@@ -1040,7 +1119,7 @@ Public Class Form1
                     If _shuffleRemaining > 0 AndAlso _shuffleButtonRect.Contains(clickPt) Then
                         _shuffleRemaining -= 1
                         BuildUpgradeOptions()
-                        SoundManager.PlayDash()
+                        SoundManager.PlayUiClick()
                     ElseIf _skipRemaining > 0 AndAlso _skipButtonRect.Contains(clickPt) Then
                         SkipLevelUpChoice()
                     Else
@@ -1186,7 +1265,90 @@ Public Class Form1
             UpdateWeatherParticles(dt, 0.0F, 0.0F)
         End If
 
+        SyncBgmForCurrentState()
         Invalidate()
+    End Sub
+
+    Private Sub ToggleAudioMute()
+        SoundManager.ToggleMute()
+        _highScore.AudioMuted = SoundManager.IsMuted
+        ScoreManager.SaveHighScore(_highScore)
+    End Sub
+
+    Private Sub SyncBgmForCurrentState()
+        Dim desired As BgmTrack
+        Select Case _gameState
+            Case GameState.TitleScreen
+                desired = BgmTrack.Title
+            Case GameState.MainMenu, GameState.PlayerSelect, GameState.Shop, GameState.Missions, GameState.Profile
+                desired = BgmTrack.Terminal
+            Case GameState.Playing, GameState.LevelUp, GameState.ChestReward, GameState.Paused
+                Dim hasBoss As Boolean = False
+                For Each e As EnemyEntity In _enemies
+                    If e.Kind = EnemyKind.Boss Then
+                        hasBoss = True
+                        Exit For
+                    End If
+                Next
+                desired = If(hasBoss, BgmTrack.Boss, BgmTrack.Battle)
+            Case GameState.Victory
+                desired = BgmTrack.Victory
+            Case Else
+                desired = BgmTrack.None
+        End Select
+
+        If SoundManager.CurrentBgmTrack <> desired Then
+            SoundManager.SetBgmTrack(desired)
+        End If
+    End Sub
+
+    Private Sub ApplySliderAtX(sliderId As Integer, mouseX As Single)
+        Dim targetRect As RectangleF = If(sliderId = 1, _bgmSliderRect, _sfxSliderRect)
+        If targetRect.Width <= 1.0F Then
+            Return
+        End If
+        Dim pct As Integer = Math.Clamp(CInt(Math.Round(((mouseX - targetRect.X) / targetRect.Width) * 100.0F)), 0, 100)
+        If pct > 0 AndAlso SoundManager.IsMuted Then
+            SoundManager.IsMuted = False
+            _highScore.AudioMuted = False
+        End If
+        If sliderId = 1 Then
+            _highScore.BgmVolume = pct
+            SoundManager.BgmVolume = CSng(pct) / 100.0F
+        Else
+            _highScore.SfxVolume = pct
+            SoundManager.SfxVolume = CSng(pct) / 100.0F
+        End If
+    End Sub
+
+    Private Sub DrawVolumeSlider(g As Graphics, label As String, rect As RectangleF, volumePct As Integer, fillColor As Color, labelFont As Font)
+        Dim clampedPct As Integer = Math.Clamp(volumePct, 0, 100)
+        Dim frac As Single = CSng(clampedPct) / 100.0F
+        Dim hovered As Boolean = rect.Contains(_mousePos)
+        Dim trackH As Single = 8.0F
+        Dim trackY As Single = rect.Y + (rect.Height - trackH) * 0.5F
+        Dim knobX As Single = rect.X + rect.Width * frac
+        Dim knobY As Single = rect.Y + rect.Height * 0.5F
+
+        Using lblBr As New SolidBrush(Color.FromArgb(205, 222, 248)),
+              valBr As New SolidBrush(Color.FromArgb(255, 226, 98)),
+              trackBr As New SolidBrush(Color.FromArgb(210, 14, 20, 36)),
+              fillBr As New SolidBrush(fillColor),
+              borderPen As New Pen(Color.FromArgb(170, 120, 155, 215), 1.1F),
+              knobBr As New SolidBrush(If(hovered, Color.White, Color.FromArgb(245, 250, 255))),
+              knobPen As New Pen(fillColor, 2.0F),
+              nearFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center},
+              farFmt As New StringFormat() With {.Alignment = StringAlignment.Far, .LineAlignment = StringAlignment.Center}
+            g.DrawString(label, labelFont, lblBr, New RectangleF(rect.X - 54.0F, rect.Y, 48.0F, rect.Height), nearFmt)
+            g.FillRectangle(trackBr, rect.X, trackY, rect.Width, trackH)
+            If frac > 0.0F Then
+                g.FillRectangle(fillBr, rect.X, trackY, rect.Width * frac, trackH)
+            End If
+            g.DrawRectangle(borderPen, rect.X, trackY, rect.Width, trackH)
+            g.FillEllipse(knobBr, knobX - 6.0F, knobY - 6.0F, 12.0F, 12.0F)
+            g.DrawEllipse(knobPen, knobX - 6.0F, knobY - 6.0F, 12.0F, 12.0F)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0}%", clampedPct), labelFont, valBr, New RectangleF(rect.Right + 6.0F, rect.Y, 44.0F, rect.Height), farFmt)
+        End Using
     End Sub
 
     Private Function GetWeaponLevel(key As String) As Integer
@@ -1985,6 +2147,7 @@ Public Class Form1
                     AddShockwave(_player.X, _player.Y, slashRadius * 0.72F, 0.24F, Color.FromArgb(238, 68, 86))
                     SpawnStarParticles(_player.X, _player.Y, 12, Color.FromArgb(255, 198, 78), 235.0F, 8.2F)
                     TriggerScreenShake(0.10F, 2.8F)
+                    SoundManager.PlayWeaponSlash(True)
                 Else
                     _musashiTimer = (1.18F - CSng(musashiLv - 1) * 0.09F) * cdMult
                     Dim slashRadius As Single = (72.0F + CSng(musashiLv - 1) * 8.0F) * areaMult
@@ -2006,6 +2169,7 @@ Public Class Form1
                         })
                     Next
                     SpawnStarParticles(_player.X + MathF.Cos(angle) * (slashRadius * 0.55F), _player.Y + MathF.Sin(angle) * (slashRadius * 0.55F), 4, Color.FromArgb(255, 186, 92), 145.0F, 6.2F)
+                    SoundManager.PlayWeaponSlash(False)
                     If musashiLv >= 5 Then
                         For Each offset As Single In New Single() {MathF.PI - 0.38F, MathF.PI + 0.38F}
                             _projectiles.Add(New ProjectileEntity() With {
@@ -2065,6 +2229,7 @@ Public Class Form1
                             })
                         Next
                         SpawnStarParticles(_player.X + MathF.Cos(baseAng) * 26.0F, _player.Y + MathF.Sin(baseAng) * 26.0F, 5, Color.FromArgb(228, 86, 175), 185.0F, 6.8F)
+                        SoundManager.PlayWeaponShot(True)
                     Else
                         _blackKeyTimer = (0.72F - CSng(bkLv - 1) * 0.07F) * cdMult
                         Dim count As Integer = 2 + (bkLv \ 2)
@@ -2094,6 +2259,7 @@ Public Class Form1
                             })
                         Next
                         SpawnStarParticles(_player.X + MathF.Cos(baseAng) * 20.0F, _player.Y + MathF.Sin(baseAng) * 20.0F, 3, Color.FromArgb(245, 96, 118), 125.0F, 5.8F)
+                        SoundManager.PlayWeaponShot(False)
                     End If
                 Else
                     _blackKeyTimer = 0.12F
@@ -2139,6 +2305,7 @@ Public Class Form1
                 Next
                 AddShockwave(_player.X, _player.Y, 108.0F, 0.28F, Color.FromArgb(145, 224, 255))
                 SpawnStarParticles(_player.X, _player.Y, 12, Color.FromArgb(255, 224, 118), 210.0F, 7.6F)
+                SoundManager.PlayWeaponSlash(True)
             End If
         ElseIf tarLv > 0 Then
             _tarasqueTimer -= dt
@@ -2160,6 +2327,7 @@ Public Class Form1
                 })
                 SpawnStarParticles(_player.X, _player.Y, 10, Color.FromArgb(202, 148, 255), 215.0F, 7.4F)
                 TriggerScreenShake(0.16F, 4.5F)
+                SoundManager.PlayWeaponExplosion()
             End If
         End If
 
@@ -2172,6 +2340,7 @@ Public Class Form1
                 Dim firstTarget As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, If(hasKusanagi, 580.0F, 470.0F), False)
                 If firstTarget IsNot Nothing Then
                     _sakeTimer = If(hasKusanagi, 0.85F, 1.50F - CSng(sakeLv - 1) * 0.13F) * cdMult
+                    SoundManager.PlayWeaponLightning(hasKusanagi)
                     Dim maxJumps As Integer = If(hasKusanagi, 10, 3 + sakeLv)
                     Dim hopRange As Single = If(hasKusanagi, 290.0F, 225.0F) * areaMult
                     Dim strikeDmg As Integer = If(hasKusanagi, CInt(Math.Round(58.0F * dmgMult)), CInt(Math.Round((22.0F + CSng(sakeLv - 1) * 7.0F) * dmgMult)))
@@ -2274,6 +2443,7 @@ Public Class Form1
                         })
                     Next
                     SpawnStarParticles(_partner.X, _partner.Y, 8, Color.FromArgb(255, 224, 118), 165.0F, 7.2F)
+                    SoundManager.PlayWeaponShot(False)
                 Else
                     _stonesTimer = (1.15F - CSng(stoneLv - 1) * 0.10F) * cdMult
                     Dim count As Integer = 1 + (stoneLv \ 2)
@@ -2302,6 +2472,7 @@ Public Class Form1
                             .ColorSecondary = Color.FromArgb(228, 234, 244)
                         })
                     Next
+                    SoundManager.PlayWeaponShot(False)
                 End If
             End If
         End If
@@ -2341,6 +2512,7 @@ Public Class Form1
                         Dim distS As Single = CSng(sIdx) * 95.0F
                         SpawnStarParticles(_player.X + MathF.Cos(angle) * distS, _player.Y + MathF.Sin(angle) * distS, 4, If(sIdx Mod 2 = 0, Color.FromArgb(255, 224, 108), Color.FromArgb(255, 78, 92)), 215.0F, 8.0F)
                     Next
+                    SoundManager.PlayWeaponBeam()
                 Else
                     Dim targets As List(Of EnemyEntity) = FindNearestEnemies(_partner.X, _partner.Y, 600.0F, 2 + (babLv \ 2))
                     If targets.Count > 0 Then
@@ -2349,6 +2521,7 @@ Public Class Form1
                         Dim pierce As Integer = If(babLv >= 4, 2, 1)
                         AddShockwave(_partner.X, _partner.Y, 46.0F, 0.22F, Color.FromArgb(255, 215, 78))
                         SpawnStarParticles(_partner.X, _partner.Y, 6, Color.FromArgb(255, 228, 105), 145.0F, 6.5F)
+                        SoundManager.PlayWeaponShot(False)
                         For Each t As EnemyEntity In targets
                             Dim ang As Single = MathF.Atan2(t.Y - _partner.Y, t.X - _partner.X)
                             _projectiles.Add(New ProjectileEntity() With {
@@ -2415,6 +2588,7 @@ Public Class Form1
                     TriggerScreenShake(0.16F, 4.5F)
                     AddShockwave(_player.X, _player.Y, 105.0F, 0.30F, Color.FromArgb(255, 232, 118))
                     SpawnStarParticles(_player.X + MathF.Cos(angle) * 32.0F, _player.Y + MathF.Sin(angle) * 32.0F, 12, Color.FromArgb(255, 236, 128), 220.0F, 8.0F)
+                    SoundManager.PlayWeaponBeam()
                 Else
                     _excaliburTimer = (1.25F - CSng(exLv - 1) * 0.10F) * cdMult
                     Dim slashRadius As Single = (74.0F + CSng(exLv - 1) * 9.0F) * areaMult
@@ -2434,6 +2608,7 @@ Public Class Form1
                         .ColorSecondary = Color.FromArgb(255, 248, 198)
                     })
                     SpawnStarParticles(_player.X + MathF.Cos(angle) * (slashRadius * 0.65F), _player.Y + MathF.Sin(angle) * (slashRadius * 0.65F), 6, Color.FromArgb(255, 224, 96), 155.0F, 6.8F)
+                    SoundManager.PlayWeaponSlash(False)
                     If exLv >= 5 Then
                         _projectiles.Add(New ProjectileEntity() With {
                             .Kind = ProjectileKind.SlashArc,
@@ -2492,6 +2667,7 @@ Public Class Form1
                         Next
                         AddShockwave(_player.X, _player.Y, 78.0F, 0.24F, Color.FromArgb(238, 48, 72))
                         SpawnStarParticles(_player.X + MathF.Cos(baseAng) * 24.0F, _player.Y + MathF.Sin(baseAng) * 24.0F, 10, Color.FromArgb(255, 86, 105), 195.0F, 7.6F)
+                        SoundManager.PlayWeaponShot(True)
                     Else
                         _gaeBolgTimer = (1.38F - CSng(gbLv - 1) * 0.11F) * cdMult
                         Dim count As Integer = 1 + (gbLv \ 4)
@@ -2521,6 +2697,7 @@ Public Class Form1
                             })
                         Next
                         SpawnStarParticles(_player.X + MathF.Cos(baseAng) * 22.0F, _player.Y + MathF.Sin(baseAng) * 22.0F, 5, Color.FromArgb(255, 88, 105), 150.0F, 6.5F)
+                        SoundManager.PlayWeaponShot(False)
                     End If
                 Else
                     _gaeBolgTimer = 0.16F
@@ -2567,6 +2744,7 @@ Public Class Form1
                     Next
                     SpawnStarParticles(_player.X, _player.Y, 6, Color.FromArgb(255, 165, 208), 165.0F, 7.2F)
                     SpawnStarParticles(_player.X, _player.Y, 6, Color.FromArgb(135, 218, 255), 165.0F, 7.2F)
+                    SoundManager.PlayWeaponShot(True)
                 Else
                     _fanTimer = (1.18F - CSng(fanLv - 1) * 0.09F) * cdMult
                     Dim count As Integer = 3 + (fanLv \ 2)
@@ -2595,6 +2773,7 @@ Public Class Form1
                         })
                     Next
                     SpawnStarParticles(_player.X + MathF.Cos(baseAng) * 20.0F, _player.Y + MathF.Sin(baseAng) * 20.0F, 6, Color.FromArgb(255, 152, 62), 160.0F, 6.8F)
+                    SoundManager.PlayWeaponShot(False)
                 End If
             End If
         End If
@@ -2985,6 +3164,7 @@ Public Class Form1
         AddShockwave(exX, exY, radius * 0.62F, 0.22F, Color.FromArgb(255, 248, 215))
         SpawnStarParticles(exX, exY, 12, flashColor, 225.0F, 8.2F)
         SpawnParticles(exX, exY, 8, Color.White, 165.0F)
+        SoundManager.PlayWeaponExplosion()
 
         Dim rSq As Single = radius * radius
         Dim splashTargets As New List(Of EnemyEntity)()
@@ -3355,6 +3535,7 @@ Public Class Form1
         If bossBonusApplied Then
             SpawnStarParticles(enemy.X, enemy.Y, 4, Color.FromArgb(255, 118, 68), 165.0F, 7.2F)
         End If
+        SoundManager.PlayHit(isCrit)
 
         If enemy.HP <= 0 Then
             HandleEnemyDeath(enemy, enemyIndex)
@@ -3458,6 +3639,7 @@ Public Class Form1
         _player.HP = Math.Max(0, _player.HP - reducedAmount)
         _player.InvulnTimer = 0.65F
         TriggerScreenShake(0.22F, 8.0F)
+        SoundManager.PlayPlayerHurt()
 
         _damageTexts.Add(New DamageTextEntity() With {
             .X = _player.X,
@@ -4332,6 +4514,7 @@ Public Class Form1
                     _player.Exp += orb.Value
                     _score += orb.Value
                     AddNpGauge(0.8F)
+                    SoundManager.PlayExpPickup()
                 End If
 
                 _expOrbs.RemoveAt(i)
@@ -4531,7 +4714,9 @@ Public Class Form1
         _selectedChestRewardIndex = 0
         _chestFlashTimer = 0.35F
         TriggerScreenShake(0.24F, 6.0F)
-        SoundManager.PlayLevelUp()
+        If Not _chestRewards.Exists(Function(r) r.IsEvolution) Then
+            SoundManager.PlayChestOpen()
+        End If
         _gameState = GameState.ChestReward
         _pressedKeys.Clear()
         _dashRequested = False
@@ -4793,6 +4978,7 @@ Public Class Form1
         SpawnStarParticles(_player.X, _player.Y, 26, accentColor, 295.0F, 9.5F, 0.46F)
         SpawnStarParticles(_player.X, _player.Y, 16, Color.FromArgb(255, 244, 162), 240.0F, 8.5F, 0.42F)
         TriggerScreenShake(0.32F, 7.5F)
+        SoundManager.PlayEvolution()
         ShowFloatingBanner("NOBLE PHANTASM EVOLVED: " & title.ToUpperInvariant(), accentColor, Color.FromArgb(46, 28, 14), 2.8F)
         AddDamageText(_player.X, _player.Y - 38.0F, title.ToUpperInvariant() & " AWAKENED!", accentColor, True, 1.35F)
     End Sub
@@ -8063,13 +8249,14 @@ Public Class Form1
         g.InterpolationMode = prevInterp
 
         Using tagFont As New Font("Segoe UI", 8.6F, FontStyle.Bold),
-              promptFont As New Font("Georgia", 15.0F, FontStyle.Bold),
+              promptFont As New Font("Georgia", If(ClientSize.Width < 760, 11.5F, 13.5F), FontStyle.Bold),
               subFont As New Font("Segoe UI", 8.4F, FontStyle.Bold),
               btnFont As New Font("Segoe UI", 8.8F, FontStyle.Bold),
               whiteBr As New SolidBrush(Color.White),
               goldBr As New SolidBrush(Color.FromArgb(255, 226, 98)),
               cyanBr As New SolidBrush(Color.FromArgb(148, 234, 255)),
-              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              promptFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center, .FormatFlags = StringFormatFlags.NoWrap}
 
             ' Top-Left FGO April Fools Edition Badge
             Dim edRect As New RectangleF(18.0F, 14.0F, 248.0F, 30.0F)
@@ -8087,8 +8274,12 @@ Public Class Form1
             ' Pulsing "TOUCH SCREEN / PRESS ENTER TO START" Banner
             Dim pulse As Single = 0.55F + 0.45F * MathF.Abs(MathF.Sin(_menuAnimTime * 3.0F))
             Dim pAlpha As Integer = CInt(Math.Round(255.0F * pulse))
-            Dim barY As Single = h * 0.855F
-            Dim barRect As New RectangleF(w * 0.5F - 270.0F, barY, 540.0F, 42.0F)
+            Dim promptTxt As String = L("—  TOUCH SCREEN / PRESS ENTER TO START  —", "—  KLIK LAYAR / TEKAN ENTER UNTUK MULAI  —")
+            Dim textSz As SizeF = g.MeasureString(promptTxt, promptFont)
+            Dim barW As Single = Math.Min(w - 36.0F, Math.Max(580.0F, textSz.Width + 132.0F))
+            Dim barH As Single = Math.Max(46.0F, textSz.Height + 16.0F)
+            Dim barY As Single = Math.Min(h - 90.0F, h * 0.852F)
+            Dim barRect As New RectangleF(w * 0.5F - barW * 0.5F, barY, barW, barH)
             Using ribGrad As New LinearGradientBrush(barRect, Color.FromArgb(0, 12, 34, 82), Color.FromArgb(215, 14, 42, 98), LinearGradientMode.Horizontal),
                   rimPen As New Pen(Color.FromArgb(CInt(185 * pulse), 255, 228, 112), 1.8F),
                   pulseBr As New SolidBrush(Color.FromArgb(pAlpha, 255, 255, 255)),
@@ -8098,12 +8289,11 @@ Public Class Form1
                 cb.Positions = {0.0F, 0.5F, 1.0F}
                 ribGrad.InterpolationColors = cb
                 g.FillRectangle(ribGrad, barRect)
-                g.DrawLine(rimPen, barRect.X + 40.0F, barRect.Y, barRect.Right - 40.0F, barRect.Y)
-                g.DrawLine(rimPen, barRect.X + 40.0F, barRect.Bottom, barRect.Right - 40.0F, barRect.Bottom)
+                g.DrawLine(rimPen, barRect.X + 48.0F, barRect.Y, barRect.Right - 48.0F, barRect.Y)
+                g.DrawLine(rimPen, barRect.X + 48.0F, barRect.Bottom, barRect.Right - 48.0F, barRect.Bottom)
 
-                Dim promptTxt As String = L("—  TOUCH SCREEN / PRESS ENTER TO START  —", "—  KLIK LAYAR / TEKAN ENTER UNTUK MULAI  —")
-                g.DrawString(promptTxt, promptFont, shadBr, New RectangleF(barRect.X + 2.0F, barRect.Y + 2.0F, barRect.Width, barRect.Height), centerFmt)
-                g.DrawString(promptTxt, promptFont, pulseBr, barRect, centerFmt)
+                g.DrawString(promptTxt, promptFont, shadBr, New RectangleF(barRect.X + 2.0F, barRect.Y + 2.0F, barRect.Width, barRect.Height), promptFmt)
+                g.DrawString(promptTxt, promptFont, pulseBr, barRect, promptFmt)
             End Using
 
             ' Active Pair tag & Bottom Credits / Exit button
@@ -10015,10 +10205,11 @@ Public Class Form1
             End Using
             g.InterpolationMode = prevInterp
 
-            Dim recHeaderY As Single = servantCardRect.Bottom + 14.0F
+            Dim recHeaderY As Single = servantCardRect.Bottom + 10.0F
             g.DrawString(L("CHALDEA SERVICE RECORD", "CATATAN DINAS CHALDEA"), secFont, cyanBrush, rightX, recHeaderY)
 
-            Dim recCardRect As New RectangleF(rightX, recHeaderY + 22.0F, rightW, Math.Max(140.0F, cardY + cardH - (recHeaderY + 22.0F)))
+            Dim audioBlockH As Single = 92.0F
+            Dim recCardRect As New RectangleF(rightX, recHeaderY + 20.0F, rightW, Math.Max(118.0F, cardY + cardH - (recHeaderY + 20.0F) - audioBlockH))
             Using rBg As New SolidBrush(Color.FromArgb(224, 16, 22, 42)),
                   rPen As New Pen(Color.FromArgb(185, 130, 165, 215), 1.4F)
                 g.FillRectangle(rBg, recCardRect)
@@ -10034,13 +10225,29 @@ Public Class Form1
                     (L("Master Missions", "Misi Master"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", completedMissions, GameKeys.AllMissions.Length))
                 }
 
-                Dim ry As Single = recCardRect.Y + 10.0F
-                Dim rowStep As Single = Math.Min(26.0F, (recCardRect.Height - 16.0F) / CSng(rows.Length))
+                Dim ry As Single = recCardRect.Y + 6.0F
+                Dim rowStep As Single = Math.Min(24.0F, (recCardRect.Height - 10.0F) / CSng(rows.Length))
                 For Each pair As (String, String) In rows
                     g.DrawString(pair.Item1, statLblFont, mutedBrush, New RectangleF(recCardRect.X + 12.0F, ry, recCardRect.Width - 110.0F, rowStep), leftFmt)
                     g.DrawString(pair.Item2, statValFont, goldBrush, New RectangleF(recCardRect.X + 12.0F, ry, recCardRect.Width - 24.0F, rowStep), rightFmt)
                     ry += rowStep
                 Next
+            End Using
+
+            ' Audio Settings Sliders (BGM & SFX)
+            Dim audioHdrY As Single = recCardRect.Bottom + 8.0F
+            g.DrawString(L("AUDIO SETTINGS", "PENGATURAN AUDIO"), secFont, cyanBrush, rightX, audioHdrY)
+            Dim audioRect As New RectangleF(rightX, audioHdrY + 20.0F, rightW, Math.Max(58.0F, (cardY + cardH) - (audioHdrY + 20.0F)))
+            Using aBg As New SolidBrush(Color.FromArgb(224, 16, 22, 42)),
+                  aPen As New Pen(Color.FromArgb(185, 130, 165, 215), 1.4F)
+                g.FillRectangle(aBg, audioRect)
+                g.DrawRectangle(aPen, audioRect.X, audioRect.Y, audioRect.Width, audioRect.Height)
+                Dim sliderX As Single = audioRect.X + 68.0F
+                Dim sliderW As Single = Math.Max(80.0F, audioRect.Width - 126.0F)
+                _bgmSliderRect = New RectangleF(sliderX, audioRect.Y + 8.0F, sliderW, 20.0F)
+                _sfxSliderRect = New RectangleF(sliderX, audioRect.Y + 34.0F, sliderW, 20.0F)
+                DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), statValFont)
+                DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), statValFont)
             End Using
 
             ' Footer
@@ -10106,29 +10313,46 @@ Public Class Form1
         Dim w As Single = CSng(ClientSize.Width)
         Dim h As Single = CSng(ClientSize.Height)
 
-        _pauseResumeRect = New RectangleF(w * 0.5F - 120.0F, h * 0.5F - 32.0F, 240.0F, 44.0F)
-        _pauseRestartRect = New RectangleF(w * 0.5F - 120.0F, h * 0.5F + 22.0F, 240.0F, 44.0F)
-        _pauseMenuRect = New RectangleF(w * 0.5F - 120.0F, h * 0.5F + 76.0F, 240.0F, 44.0F)
+        Dim boxRect As New RectangleF(w * 0.5F - 195.0F, h * 0.5F - 172.0F, 390.0F, 344.0F)
+        _pauseResumeRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 164.0F, 250.0F, 44.0F)
+        _pauseRestartRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 218.0F, 250.0F, 44.0F)
+        _pauseMenuRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 272.0F, 250.0F, 44.0F)
 
         Using dimBrush As New SolidBrush(Color.FromArgb(185, 8, 10, 18)),
-              panelBrush As New SolidBrush(Color.FromArgb(235, 20, 26, 42)),
+              panelBrush As New SolidBrush(Color.FromArgb(238, 20, 26, 42)),
+              audioBoxBrush As New SolidBrush(Color.FromArgb(215, 14, 20, 34)),
+              audioBoxPen As New Pen(Color.FromArgb(150, 95, 145, 210), 1.2F),
               borderPen As New Pen(Color.FromArgb(220, 208, 172, 92), 2.0F),
-              titleFont As New Font("Segoe UI", 24.0F, FontStyle.Bold),
-              btnFont As New Font("Segoe UI", 11.0F, FontStyle.Bold),
+              titleFont As New Font("Segoe UI", 22.0F, FontStyle.Bold),
+              lblFont As New Font("Segoe UI", 8.8F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 10.6F, FontStyle.Bold),
               whiteBrush As New SolidBrush(Color.White),
+              cyanBrush As New SolidBrush(Color.FromArgb(128, 224, 255)),
               centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
 
             g.FillRectangle(dimBrush, ClientRectangle)
 
-            Dim boxRect As New RectangleF(w * 0.5F - 175.0F, h * 0.5F - 125.0F, 350.0F, 270.0F)
             g.FillRectangle(panelBrush, boxRect)
             g.DrawRectangle(borderPen, boxRect.X, boxRect.Y, boxRect.Width, boxRect.Height)
-            g.DrawString(L("PAUSED", "JEDA"), titleFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 18.0F, boxRect.Width, 50.0F), centerFmt)
+            g.DrawString(L("PAUSED", "JEDA"), titleFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 10.0F, boxRect.Width, 44.0F), centerFmt)
+
+            Dim audioBox As New RectangleF(boxRect.X + 22.0F, boxRect.Y + 60.0F, boxRect.Width - 44.0F, 88.0F)
+            g.FillRectangle(audioBoxBrush, audioBox)
+            g.DrawRectangle(audioBoxPen, audioBox.X, audioBox.Y, audioBox.Width, audioBox.Height)
+            g.DrawString(L("AUDIO", "AUDIO"), lblFont, cyanBrush, audioBox.X + 10.0F, audioBox.Y + 6.0F)
+
+            Dim sliderX As Single = audioBox.X + 66.0F
+            Dim sliderW As Single = audioBox.Width - 124.0F
+            _bgmSliderRect = New RectangleF(sliderX, audioBox.Y + 26.0F, sliderW, 22.0F)
+            _sfxSliderRect = New RectangleF(sliderX, audioBox.Y + 56.0F, sliderW, 22.0F)
+            DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), lblFont)
+            DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), lblFont)
 
             DrawInteractiveButton(g, _pauseResumeRect, L("RESUME  [P / ESC]", "LANJUT  [P / ESC]"), Color.FromArgb(52, 130, 215), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseRestartRect, L("RESTART  [R]", "MAIN LAGI  [R]"), Color.FromArgb(165, 65, 82), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseMenuRect, L("MAIN MENU  [M]", "MENU UTAMA  [M]"), Color.FromArgb(72, 82, 112), btnFont, centerFmt)
-            DrawLanguageButton(g, New RectangleF(boxRect.Right - 56.0F, boxRect.Y + 14.0F, 42.0F, 36.0F))
+            DrawMuteButton(g, New RectangleF(boxRect.Right - 98.0F, boxRect.Y + 12.0F, 38.0F, 34.0F))
+            DrawLanguageButton(g, New RectangleF(boxRect.Right - 54.0F, boxRect.Y + 12.0F, 42.0F, 34.0F))
         End Using
     End Sub
 

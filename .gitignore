@@ -12,9 +12,15 @@ x86/
 *.sln.docstates
 *.vbproj.user
 
-# Asset sprites (kept local only)
+# Asset sprites & audio (kept local only)
 *.png
 *.PNG
+*.mp3
+*.MP3
+*.wav
+*.WAV
+*.ogg
+*.OGG
 
 # Local runtime data & OS files
 highscore.txt

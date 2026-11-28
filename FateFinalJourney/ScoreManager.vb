@@ -25,6 +25,9 @@ Public Class HighScoreData
     Public Property TotalEvolutionsUnlocked As Integer = 0
     Public Property TotalChestsOpened As Integer = 0
     Public Property BestEndlessSeconds As Integer = 0
+    Public Property BgmVolume As Integer = 70
+    Public Property SfxVolume As Integer = 80
+    Public Property AudioMuted As Boolean = False
     Public ReadOnly Property ClaimedMissionIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
     Public ReadOnly Property UnlockedPairIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {"chaldea"}
     Public ReadOnly Property DiscoveredOrigins As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
@@ -137,6 +140,12 @@ Public Module ScoreManager
                         data.TotalChestsOpened = Math.Max(0, value)
                     Case "BestEndlessSeconds"
                         data.BestEndlessSeconds = Math.Max(0, value)
+                    Case "BgmVolume"
+                        data.BgmVolume = Math.Clamp(value, 0, 100)
+                    Case "SfxVolume"
+                        data.SfxVolume = Math.Clamp(value, 0, 100)
+                    Case "AudioMuted"
+                        data.AudioMuted = (value <> 0)
                 End Select
             Next
             If data.TotalKillsLifetime < data.BestKills Then
@@ -191,6 +200,9 @@ Public Module ScoreManager
                 String.Format(CultureInfo.InvariantCulture, "TotalEvolutionsUnlocked={0}", data.TotalEvolutionsUnlocked),
                 String.Format(CultureInfo.InvariantCulture, "TotalChestsOpened={0}", data.TotalChestsOpened),
                 String.Format(CultureInfo.InvariantCulture, "BestEndlessSeconds={0}", data.BestEndlessSeconds),
+                String.Format(CultureInfo.InvariantCulture, "BgmVolume={0}", Math.Clamp(data.BgmVolume, 0, 100)),
+                String.Format(CultureInfo.InvariantCulture, "SfxVolume={0}", Math.Clamp(data.SfxVolume, 0, 100)),
+                String.Format(CultureInfo.InvariantCulture, "AudioMuted={0}", If(data.AudioMuted, 1, 0)),
                 "ClaimedMissions=" & String.Join(",", claimedList),
                 "Codex=" & String.Join(",", codexPairs)
             }

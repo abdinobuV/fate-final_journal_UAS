@@ -17,6 +17,17 @@ Public Class HighScoreData
     Public Property MetaMagLevel As Integer = 0
     Public Property MetaGutsLevel As Integer = 0
     Public Property Language As String = "EN"
+    Public Property MasterGender As String = "Female"
+    Public Property SelectedPairId As String = "chaldea"
+    Public Property TotalKillsLifetime As Integer = 0
+    Public Property TotalBossesDefeated As Integer = 0
+    Public Property TotalNpActivations As Integer = 0
+    Public Property TotalEvolutionsUnlocked As Integer = 0
+    Public Property TotalChestsOpened As Integer = 0
+    Public Property BestEndlessSeconds As Integer = 0
+    Public ReadOnly Property ClaimedMissionIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+    Public ReadOnly Property UnlockedPairIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {"chaldea"}
+    Public ReadOnly Property DiscoveredOrigins As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
 End Class
 
 Public Module ScoreManager
@@ -42,6 +53,48 @@ Public Module ScoreManager
                 If key = "Language" Then
                     Dim langVal As String = parts(1).Trim().ToUpperInvariant()
                     data.Language = If(langVal = "ID", "ID", "EN")
+                    Continue For
+                ElseIf key = "MasterGender" Then
+                    Dim gVal As String = parts(1).Trim()
+                    data.MasterGender = If(String.Equals(gVal, "Male", StringComparison.OrdinalIgnoreCase), "Male", "Female")
+                    Continue For
+                ElseIf key = "SelectedPairId" Then
+                    Dim pVal As String = parts(1).Trim()
+                    data.SelectedPairId = GameKeys.FindPairById(pVal).Id
+                    Continue For
+                ElseIf key = "UnlockedPairs" Then
+                    For Each token As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
+                        Dim trimmedPair As String = token.Trim()
+                        If Not String.IsNullOrEmpty(trimmedPair) Then
+                            data.UnlockedPairIds.Add(GameKeys.FindPairById(trimmedPair).Id)
+                        End If
+                    Next
+                    data.UnlockedPairIds.Add("chaldea")
+                    Continue For
+                ElseIf key = "ClaimedMissions" Then
+                    For Each token As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
+                        Dim trimmedId As String = token.Trim()
+                        If Not String.IsNullOrEmpty(trimmedId) Then
+                            data.ClaimedMissionIds.Add(trimmedId)
+                        End If
+                    Next
+                    Continue For
+                ElseIf key = "Codex" Then
+                    For Each entry As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
+                        Dim entryParts As String() = entry.Split(":"c, 2)
+                        Dim originKey As String = entryParts(0).Trim()
+                        If String.IsNullOrEmpty(originKey) OrElse AssetManager.IsMasterCharacterId(originKey) Then
+                            Continue For
+                        End If
+                        Dim originCount As Integer = 1
+                        If entryParts.Length = 2 Then
+                            Dim parsedCnt As Integer = 1
+                            If Integer.TryParse(entryParts(1).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, parsedCnt) Then
+                                originCount = Math.Max(1, parsedCnt)
+                            End If
+                        End If
+                        data.DiscoveredOrigins(originKey) = originCount
+                    Next
                     Continue For
                 End If
                 Dim value As Integer = 0
@@ -72,8 +125,28 @@ Public Module ScoreManager
                         data.MetaMagLevel = Math.Clamp(value, 0, 5)
                     Case "MetaGutsLevel"
                         data.MetaGutsLevel = Math.Clamp(value, 0, 2)
+                    Case "TotalKillsLifetime"
+                        data.TotalKillsLifetime = Math.Max(0, value)
+                    Case "TotalBossesDefeated"
+                        data.TotalBossesDefeated = Math.Max(0, value)
+                    Case "TotalNpActivations"
+                        data.TotalNpActivations = Math.Max(0, value)
+                    Case "TotalEvolutionsUnlocked"
+                        data.TotalEvolutionsUnlocked = Math.Max(0, value)
+                    Case "TotalChestsOpened"
+                        data.TotalChestsOpened = Math.Max(0, value)
+                    Case "BestEndlessSeconds"
+                        data.BestEndlessSeconds = Math.Max(0, value)
                 End Select
             Next
+            If data.TotalKillsLifetime < data.BestKills Then
+                data.TotalKillsLifetime = data.BestKills
+            End If
+            data.UnlockedPairIds.Add("chaldea")
+            Dim selSpec As MasterServantPairSpec = GameKeys.FindPairById(data.SelectedPairId)
+            If Not IsPairUnlocked(data, selSpec) Then
+                data.SelectedPairId = "chaldea"
+            End If
         Catch
             Return New HighScoreData()
         End Try
@@ -82,7 +155,21 @@ Public Module ScoreManager
 
     Public Sub SaveHighScore(data As HighScoreData)
         Try
-            Dim lines As String() = {
+            data.UnlockedPairIds.Add("chaldea")
+            Dim claimedList As New List(Of String)(data.ClaimedMissionIds)
+            claimedList.Sort(StringComparer.OrdinalIgnoreCase)
+
+            Dim pairList As New List(Of String)(data.UnlockedPairIds)
+            pairList.Sort(StringComparer.OrdinalIgnoreCase)
+
+            Dim codexKeys As New List(Of String)(data.DiscoveredOrigins.Keys)
+            codexKeys.Sort(StringComparer.OrdinalIgnoreCase)
+            Dim codexPairs As New List(Of String)(codexKeys.Count)
+            For Each ck As String In codexKeys
+                codexPairs.Add(String.Format(CultureInfo.InvariantCulture, "{0}:{1}", ck, Math.Max(1, data.DiscoveredOrigins(ck))))
+            Next
+
+            Dim lines As New List(Of String) From {
                 String.Format(CultureInfo.InvariantCulture, "BestScore={0}", data.BestScore),
                 String.Format(CultureInfo.InvariantCulture, "BestTimeSeconds={0}", data.BestTimeSeconds),
                 String.Format(CultureInfo.InvariantCulture, "BestKills={0}", data.BestKills),
@@ -94,7 +181,18 @@ Public Module ScoreManager
                 String.Format(CultureInfo.InvariantCulture, "MetaNpLevel={0}", data.MetaNpLevel),
                 String.Format(CultureInfo.InvariantCulture, "MetaMagLevel={0}", data.MetaMagLevel),
                 String.Format(CultureInfo.InvariantCulture, "MetaGutsLevel={0}", data.MetaGutsLevel),
-                String.Format(CultureInfo.InvariantCulture, "Language={0}", If(String.Equals(data.Language, "ID", StringComparison.OrdinalIgnoreCase), "ID", "EN"))
+                String.Format(CultureInfo.InvariantCulture, "Language={0}", If(String.Equals(data.Language, "ID", StringComparison.OrdinalIgnoreCase), "ID", "EN")),
+                String.Format(CultureInfo.InvariantCulture, "MasterGender={0}", If(String.Equals(data.MasterGender, "Male", StringComparison.OrdinalIgnoreCase), "Male", "Female")),
+                String.Format(CultureInfo.InvariantCulture, "SelectedPairId={0}", GameKeys.FindPairById(data.SelectedPairId).Id),
+                "UnlockedPairs=" & String.Join(",", pairList),
+                String.Format(CultureInfo.InvariantCulture, "TotalKillsLifetime={0}", data.TotalKillsLifetime),
+                String.Format(CultureInfo.InvariantCulture, "TotalBossesDefeated={0}", data.TotalBossesDefeated),
+                String.Format(CultureInfo.InvariantCulture, "TotalNpActivations={0}", data.TotalNpActivations),
+                String.Format(CultureInfo.InvariantCulture, "TotalEvolutionsUnlocked={0}", data.TotalEvolutionsUnlocked),
+                String.Format(CultureInfo.InvariantCulture, "TotalChestsOpened={0}", data.TotalChestsOpened),
+                String.Format(CultureInfo.InvariantCulture, "BestEndlessSeconds={0}", data.BestEndlessSeconds),
+                "ClaimedMissions=" & String.Join(",", claimedList),
+                "Codex=" & String.Join(",", codexPairs)
             }
             File.WriteAllLines(HighScoreFilePath, lines)
         Catch
@@ -204,6 +302,195 @@ Public Module ScoreManager
         End If
 
         Return isNewRecord
+    End Function
+
+    Public Function GetMissionProgress(data As HighScoreData, spec As MissionSpec) As Integer
+        If data Is Nothing OrElse spec Is Nothing Then
+            Return 0
+        End If
+        Select Case spec.StatKey
+            Case "kills" : Return data.TotalKillsLifetime
+            Case "bosses" : Return data.TotalBossesDefeated
+            Case "np" : Return data.TotalNpActivations
+            Case "evos" : Return data.TotalEvolutionsUnlocked
+            Case "chests" : Return data.TotalChestsOpened
+            Case "level" : Return data.HighestLevelCleared
+            Case "endless" : Return data.BestEndlessSeconds
+            Case "codex" : Return data.DiscoveredOrigins.Count
+            Case Else : Return 0
+        End Select
+    End Function
+
+    Public Function IsMissionCompleted(data As HighScoreData, spec As MissionSpec) As Boolean
+        If data Is Nothing OrElse spec Is Nothing Then
+            Return False
+        End If
+        Return GetMissionProgress(data, spec) >= spec.TargetValue
+    End Function
+
+    Public Function IsMissionClaimed(data As HighScoreData, spec As MissionSpec) As Boolean
+        If data Is Nothing OrElse spec Is Nothing Then
+            Return False
+        End If
+        Return data.ClaimedMissionIds.Contains(spec.Id)
+    End Function
+
+    Public Function IsMissionClaimable(data As HighScoreData, spec As MissionSpec) As Boolean
+        Return IsMissionCompleted(data, spec) AndAlso Not IsMissionClaimed(data, spec)
+    End Function
+
+    Public Function GetClaimableMissionCount(data As HighScoreData) As Integer
+        If data Is Nothing Then
+            Return 0
+        End If
+        Dim count As Integer = 0
+        For Each spec As MissionSpec In GameKeys.AllMissions
+            If IsMissionClaimable(data, spec) Then
+                count += 1
+            End If
+        Next
+        Return count
+    End Function
+
+    Public Function GetTotalClaimableMissionQP(data As HighScoreData) As Integer
+        If data Is Nothing Then
+            Return 0
+        End If
+        Dim total As Integer = 0
+        For Each spec As MissionSpec In GameKeys.AllMissions
+            If IsMissionClaimable(data, spec) Then
+                total += spec.RewardQP
+            End If
+        Next
+        Return total
+    End Function
+
+    Public Function TryClaimMission(data As HighScoreData, spec As MissionSpec) As Integer
+        If Not IsMissionClaimable(data, spec) Then
+            Return 0
+        End If
+        data.ClaimedMissionIds.Add(spec.Id)
+        data.TotalQP += spec.RewardQP
+        SaveHighScore(data)
+        Return spec.RewardQP
+    End Function
+
+    Public Function ClaimAllMissions(data As HighScoreData) As Integer
+        If data Is Nothing Then
+            Return 0
+        End If
+        Dim totalReward As Integer = 0
+        For Each spec As MissionSpec In GameKeys.AllMissions
+            If IsMissionClaimable(data, spec) Then
+                data.ClaimedMissionIds.Add(spec.Id)
+                data.TotalQP += spec.RewardQP
+                totalReward += spec.RewardQP
+            End If
+        Next
+        If totalReward > 0 Then
+            SaveHighScore(data)
+        End If
+        Return totalReward
+    End Function
+
+    Public Function RecordDiscoveredOrigin(data As HighScoreData, originId As String) As Boolean
+        If data Is Nothing OrElse String.IsNullOrWhiteSpace(originId) Then
+            Return False
+        End If
+        Dim existingCount As Integer = 0
+        If data.DiscoveredOrigins.TryGetValue(originId, existingCount) Then
+            data.DiscoveredOrigins(originId) = existingCount + 1
+            Return False
+        End If
+        data.DiscoveredOrigins(originId) = 1
+        Return True
+    End Function
+
+    Public Function EnsureOriginDiscovered(data As HighScoreData, originId As String) As Boolean
+        If data Is Nothing OrElse String.IsNullOrWhiteSpace(originId) OrElse AssetManager.IsMasterCharacterId(originId) Then
+            Return False
+        End If
+        If data.DiscoveredOrigins.ContainsKey(originId) Then
+            Return False
+        End If
+        data.DiscoveredOrigins(originId) = 1
+        Return True
+    End Function
+
+    Public Function IsPairMilestoneMet(data As HighScoreData, pair As MasterServantPairSpec) As Boolean
+        If data Is Nothing OrElse pair Is Nothing Then
+            Return False
+        End If
+        Select Case pair.UnlockConditionKey
+            Case "default" : Return True
+            Case "stage_1" : Return data.HighestLevelCleared >= 1
+            Case "stage_2" : Return data.HighestLevelCleared >= 2
+            Case "stage_3" : Return data.HighestLevelCleared >= 3
+            Case "stage_4" : Return data.HighestLevelCleared >= 4
+            Case "stage_5" : Return data.HighestLevelCleared >= 5
+            Case "bosses_10" : Return data.TotalBossesDefeated >= 10
+            Case "endless_300" : Return data.BestEndlessSeconds >= 300
+            Case Else : Return False
+        End Select
+    End Function
+
+    Public Function IsPairUnlocked(data As HighScoreData, pair As MasterServantPairSpec) As Boolean
+        If pair Is Nothing Then
+            Return False
+        End If
+        If String.Equals(pair.Id, "chaldea", StringComparison.OrdinalIgnoreCase) Then
+            Return True
+        End If
+        If data Is Nothing Then
+            Return False
+        End If
+        Return data.UnlockedPairIds.Contains(pair.Id) OrElse IsPairMilestoneMet(data, pair)
+    End Function
+
+    Public Function SyncMilestonePairUnlocks(data As HighScoreData) As List(Of MasterServantPairSpec)
+        Dim newlyUnlocked As New List(Of MasterServantPairSpec)()
+        If data Is Nothing Then
+            Return newlyUnlocked
+        End If
+        data.UnlockedPairIds.Add("chaldea")
+        Dim changed As Boolean = False
+        For Each pair As MasterServantPairSpec In GameKeys.AllMasterServantPairs
+            If Not data.UnlockedPairIds.Contains(pair.Id) AndAlso IsPairMilestoneMet(data, pair) Then
+                data.UnlockedPairIds.Add(pair.Id)
+                newlyUnlocked.Add(pair)
+                changed = True
+            End If
+        Next
+        If changed Then
+            SaveHighScore(data)
+        End If
+        Return newlyUnlocked
+    End Function
+
+    Public Function TryBuyPairUnlock(data As HighScoreData, pair As MasterServantPairSpec) As Boolean
+        If data Is Nothing OrElse pair Is Nothing Then
+            Return False
+        End If
+        If IsPairUnlocked(data, pair) Then
+            Return False
+        End If
+        If data.TotalQP < pair.UnlockCostQP Then
+            Return False
+        End If
+        data.TotalQP -= pair.UnlockCostQP
+        data.UnlockedPairIds.Add(pair.Id)
+        SaveHighScore(data)
+        Return True
+    End Function
+
+    Public Function GetUnlockedPairCount(data As HighScoreData) As Integer
+        Dim count As Integer = 0
+        For Each pair As MasterServantPairSpec In GameKeys.AllMasterServantPairs
+            If IsPairUnlocked(data, pair) Then
+                count += 1
+            End If
+        Next
+        Return count
     End Function
 End Module
 

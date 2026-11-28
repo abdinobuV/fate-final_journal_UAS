@@ -6,6 +6,7 @@
     <StartupObject>Sub Main</StartupObject>
     <UseWindowsForms>true</UseWindowsForms>
     <MyType>WindowsForms</MyType>
+    <ApplicationIcon>Assets\UI\app_icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

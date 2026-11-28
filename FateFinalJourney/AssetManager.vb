@@ -40,14 +40,43 @@ Public Module AssetManager
     Private Const MaxEnemySpriteSize As Integer = 96
     Private Const MaxBossSpriteSize As Integer = 148
     Private Const WorkingTrimLimit As Integer = 192
+    Private Const MaxCodexThumbCache As Integer = 48
+    Private Const CodexThumbSize As Integer = 78
+    Private Const MasterPreviewSize As Integer = 220
 
     Private ReadOnly _playablePaths As New List(Of String)()
+    Private ReadOnly _servantPlayablePaths As New List(Of String)()
+    Private ReadOnly _playableFileByStem As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
     Private ReadOnly _enemyPaths As New List(Of String)()
     Private ReadOnly _sessionEnemyVariants As New List(Of SpriteVariant)()
+    Private ReadOnly _sessionEnemyNames As New List(Of String)()
+    Private ReadOnly _codexPathById As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+    Private ReadOnly _playableIdSet As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+    Private ReadOnly _allCodexIds As New List(Of String)()
+    Private ReadOnly _codexThumbCache As New Dictionary(Of String, Bitmap)(StringComparer.OrdinalIgnoreCase)
+    Private ReadOnly _codexThumbOrder As New Queue(Of String)()
+    Private ReadOnly _miniPreviewCache As New Dictionary(Of String, Bitmap)(StringComparer.OrdinalIgnoreCase)
+    Private ReadOnly _itemIcons As New Dictionary(Of String, Bitmap)(StringComparer.OrdinalIgnoreCase)
 
     Private _initialized As Boolean = False
     Private _assetsRoot As String = String.Empty
+    Private _sessionBossName As String = String.Empty
+    Private _masterFemalePath As String = String.Empty
+    Private _masterMalePath As String = String.Empty
+    Private _masterGender As String = "Female"
+    Private _activePair As MasterServantPairSpec = GameKeys.AllMasterServantPairs(0)
+    Private _hasMasterCustomSprite As Boolean = False
+    Private _hasServantCustomSprite As Boolean = False
+    Private _masterFemalePreview As Bitmap = Nothing
+    Private _masterMalePreview As Bitmap = Nothing
     Private _backgroundImage As Bitmap = Nothing
+    Private _terminalBgImage As Bitmap = Nothing
+    Private _titleLogoImage As Bitmap = Nothing
+    Private _titleBgImage As Bitmap = Nothing
+    Private _bannerChaldeaGateImage As Bitmap = Nothing
+    Private _bannerStageBlueImage As Bitmap = Nothing
+    Private _bannerStageMagentaImage As Bitmap = Nothing
+    Private _bannerStageGoldImage As Bitmap = Nothing
     Private _playerVariant As SpriteVariant = Nothing
     Private _partnerVariant As SpriteVariant = Nothing
     Private _playerMenuVariant As SpriteVariant = Nothing
@@ -104,15 +133,105 @@ Public Module AssetManager
         End Get
     End Property
 
+    Public ReadOnly Property SessionBossName As String
+        Get
+            Return _sessionBossName
+        End Get
+    End Property
+
+    Public ReadOnly Property AllCodexIds As IReadOnlyList(Of String)
+        Get
+            Return _allCodexIds
+        End Get
+    End Property
+
     Public ReadOnly Property BackgroundImage As Bitmap
         Get
             Return _backgroundImage
         End Get
     End Property
 
+    Public ReadOnly Property TerminalBgImage As Bitmap
+        Get
+            Return _terminalBgImage
+        End Get
+    End Property
+
+    Public ReadOnly Property TitleLogoImage As Bitmap
+        Get
+            Return _titleLogoImage
+        End Get
+    End Property
+
+    Public ReadOnly Property TitleBgImage As Bitmap
+        Get
+            Return _titleBgImage
+        End Get
+    End Property
+
+    Public ReadOnly Property ActivePair As MasterServantPairSpec
+        Get
+            Return _activePair
+        End Get
+    End Property
+
+    Public ReadOnly Property HasMasterCustomSprite As Boolean
+        Get
+            Return _hasMasterCustomSprite
+        End Get
+    End Property
+
+    Public ReadOnly Property HasServantCustomSprite As Boolean
+        Get
+            Return _hasServantCustomSprite
+        End Get
+    End Property
+
+    Public ReadOnly Property BannerChaldeaGateImage As Bitmap
+        Get
+            Return _bannerChaldeaGateImage
+        End Get
+    End Property
+
+    Public ReadOnly Property BannerStageBlueImage As Bitmap
+        Get
+            Return _bannerStageBlueImage
+        End Get
+    End Property
+
+    Public ReadOnly Property BannerStageMagentaImage As Bitmap
+        Get
+            Return _bannerStageMagentaImage
+        End Get
+    End Property
+
+    Public ReadOnly Property BannerStageGoldImage As Bitmap
+        Get
+            Return _bannerStageGoldImage
+        End Get
+    End Property
+
     Public ReadOnly Property CharacterCatalogCount As Integer
         Get
-            Return GetCharacterSourcePaths().Count
+            Return GetServantSourcePaths().Count
+        End Get
+    End Property
+
+    Public ReadOnly Property ServantCatalogCount As Integer
+        Get
+            Return _servantPlayablePaths.Count
+        End Get
+    End Property
+
+    Public ReadOnly Property MasterGender As String
+        Get
+            Return _masterGender
+        End Get
+    End Property
+
+    Public ReadOnly Property HasMasterGenderChoice As Boolean
+        Get
+            Return Not String.IsNullOrEmpty(_masterFemalePath) AndAlso Not String.IsNullOrEmpty(_masterMalePath)
         End Get
     End Property
 
@@ -142,25 +261,47 @@ Public Module AssetManager
 
     Public ReadOnly Property PlayerSpriteName As String
         Get
-            Dim src As List(Of String) = GetCharacterSourcePaths()
-            If src.Count = 0 Then
-                Return "Default Chibi (GDI+)"
+            If _activePair IsNot Nothing Then
+                Return GameKeys.GetPairMasterDisplayName(_activePair, _masterGender)
             End If
-            Dim idx As Integer = Math.Clamp(_playerSpriteIndex, 0, src.Count - 1)
-            Return Path.GetFileNameWithoutExtension(src(idx))
+            Dim p As String = GetMasterPathForGender(_masterGender)
+            If Not String.IsNullOrEmpty(p) Then
+                Return Path.GetFileNameWithoutExtension(p)
+            End If
+            Return If(String.Equals(_masterGender, "Male", StringComparison.OrdinalIgnoreCase), "Gudao", "Gudako")
         End Get
     End Property
 
     Public ReadOnly Property PartnerSpriteName As String
         Get
-            Dim src As List(Of String) = GetCharacterSourcePaths()
+            If _activePair IsNot Nothing Then
+                Return _activePair.ServantName
+            End If
+            Dim src As List(Of String) = GetServantSourcePaths()
             If src.Count = 0 Then
-                Return "Default Partner (GDI+)"
+                Return "Default Servant (GDI+)"
             End If
             Dim idx As Integer = Math.Clamp(_partnerSpriteIndex, 0, src.Count - 1)
             Return Path.GetFileNameWithoutExtension(src(idx))
         End Get
     End Property
+
+    Public Function IsMasterCharacterId(id As String) As Boolean
+        If String.IsNullOrWhiteSpace(id) Then
+            Return False
+        End If
+        Dim trimmed As String = id.Trim()
+        Dim masters As String() = {
+            "Gudako", "Gudao", "Kadoc", "Ophelia", "Hinako", "Akuta",
+            "Peperoncino", "Pepe", "Wodime", "Kirschtaria", "Beryl", "Daybit"
+        }
+        For Each m As String In masters
+            If String.Equals(trimmed, m, StringComparison.OrdinalIgnoreCase) Then
+                Return True
+            End If
+        Next
+        Return False
+    End Function
 
     Public Sub Initialize()
         If _initialized Then
@@ -181,13 +322,19 @@ Public Module AssetManager
             _backgroundImage = LoadBitmapUnlocked(bgPath)
         End If
 
-        Dim charPaths As List(Of String) = GetCharacterSourcePaths()
-        If charPaths.Count > 0 Then
-            _playerSpriteIndex = 0
-            _partnerSpriteIndex = If(charPaths.Count > 1, 1, 0)
-            ReloadPlayerSprite()
-            ReloadPartnerSprite()
-        End If
+        Dim uiDir As String = Path.Combine(_assetsRoot, "UI")
+        _terminalBgImage = LoadOptionalUiBitmap(uiDir, "fgo_terminal_bg.png")
+        _titleLogoImage = LoadOptionalUiBitmap(uiDir, "title_logo.png")
+        _titleBgImage = LoadOptionalUiBitmap(uiDir, "title_bg_april_fools.png")
+        _bannerChaldeaGateImage = LoadOptionalUiBitmap(uiDir, "fgo_banner_chaldea_gate.png")
+        _bannerStageBlueImage = LoadOptionalUiBitmap(uiDir, "fgo_banner_stage_blue.png")
+        _bannerStageMagentaImage = LoadOptionalUiBitmap(uiDir, "fgo_banner_stage_magenta.png")
+        _bannerStageGoldImage = LoadOptionalUiBitmap(uiDir, "fgo_banner_stage_gold.png")
+        LoadItemIcons(Path.Combine(uiDir, "Icons"))
+
+        _playerSpriteIndex = 0
+        _partnerSpriteIndex = 0
+        SetActivePair(GameKeys.AllMasterServantPairs(0), _masterGender)
     End Sub
 
     Private Function ResolveAssetsRoot() As String
@@ -218,39 +365,155 @@ Public Module AssetManager
 
     Private Sub RefreshCatalogPaths(playableDir As String, enemiesDir As String)
         _playablePaths.Clear()
+        _servantPlayablePaths.Clear()
+        _playableFileByStem.Clear()
         _enemyPaths.Clear()
+        _codexPathById.Clear()
+        _playableIdSet.Clear()
+        _allCodexIds.Clear()
+        _masterFemalePath = String.Empty
+        _masterMalePath = String.Empty
 
         If Directory.Exists(playableDir) Then
             Dim files As String() = Directory.GetFiles(playableDir, "*.png", SearchOption.TopDirectoryOnly)
             Array.Sort(files, StringComparer.OrdinalIgnoreCase)
             _playablePaths.AddRange(files)
+            For Each f As String In files
+                Dim id As String = Path.GetFileNameWithoutExtension(f)
+                If Not String.IsNullOrEmpty(id) AndAlso Not _playableFileByStem.ContainsKey(id) Then
+                    _playableFileByStem(id) = f
+                End If
+                If String.Equals(id, "Gudako", StringComparison.OrdinalIgnoreCase) Then
+                    _masterFemalePath = f
+                    Continue For
+                ElseIf String.Equals(id, "Gudao", StringComparison.OrdinalIgnoreCase) Then
+                    _masterMalePath = f
+                    Continue For
+                ElseIf IsMasterCharacterId(id) Then
+                    Continue For
+                End If
+                _servantPlayablePaths.Add(f)
+                If Not String.IsNullOrEmpty(id) AndAlso Not _codexPathById.ContainsKey(id) Then
+                    _codexPathById(id) = f
+                    _playableIdSet.Add(id)
+                    _allCodexIds.Add(id)
+                End If
+            Next
         End If
 
         If Directory.Exists(enemiesDir) Then
             Dim files As String() = Directory.GetFiles(enemiesDir, "*.png", SearchOption.TopDirectoryOnly)
             Array.Sort(files, StringComparer.OrdinalIgnoreCase)
             _enemyPaths.AddRange(files)
+            For Each f As String In files
+                Dim id As String = Path.GetFileNameWithoutExtension(f)
+                If IsMasterCharacterId(id) Then
+                    Continue For
+                End If
+                If Not String.IsNullOrEmpty(id) AndAlso Not _codexPathById.ContainsKey(id) Then
+                    _codexPathById(id) = f
+                    _allCodexIds.Add(id)
+                End If
+            Next
         End If
     End Sub
 
-    Private Function GetCharacterSourcePaths() As List(Of String)
+    Private Function GetMasterPathForGender(gender As String) As String
+        If String.Equals(gender, "Male", StringComparison.OrdinalIgnoreCase) Then
+            If Not String.IsNullOrEmpty(_masterMalePath) Then Return _masterMalePath
+            If Not String.IsNullOrEmpty(_masterFemalePath) Then Return _masterFemalePath
+        Else
+            If Not String.IsNullOrEmpty(_masterFemalePath) Then Return _masterFemalePath
+            If Not String.IsNullOrEmpty(_masterMalePath) Then Return _masterMalePath
+        End If
         If _playablePaths.Count > 0 Then
-            Return _playablePaths
+            Return _playablePaths(0)
+        End If
+        If _enemyPaths.Count > 0 Then
+            Return _enemyPaths(0)
+        End If
+        Return String.Empty
+    End Function
+
+    Private Function GetServantSourcePaths() As List(Of String)
+        If _servantPlayablePaths.Count > 0 Then
+            Return _servantPlayablePaths
         End If
         Return _enemyPaths
     End Function
 
-    Public Sub CyclePlayerSprite(delta As Integer)
-        Dim src As List(Of String) = GetCharacterSourcePaths()
-        If src.Count = 0 Then
-            Return
+    Private Function FindPlayablePath(candidates As String()) As String
+        If candidates Is Nothing Then
+            Return String.Empty
         End If
-        _playerSpriteIndex = ((_playerSpriteIndex + delta) Mod src.Count + src.Count) Mod src.Count
+        For Each stem As String In candidates
+            If String.IsNullOrWhiteSpace(stem) Then
+                Continue For
+            End If
+            Dim foundPath As String = Nothing
+            If _playableFileByStem.TryGetValue(stem.Trim(), foundPath) Then
+                Return foundPath
+            End If
+        Next
+        Return String.Empty
+    End Function
+
+    Public Sub SetActivePair(pair As MasterServantPairSpec, masterGender As String)
+        _activePair = If(pair, GameKeys.AllMasterServantPairs(0))
+        _masterGender = If(String.Equals(masterGender, "Male", StringComparison.OrdinalIgnoreCase), "Male", "Female")
         ReloadPlayerSprite()
+        ReloadPartnerSprite()
+    End Sub
+
+    Public Function GetPlayableMiniPreview(candidates As String(), Optional size As Integer = 96) As Bitmap
+        Dim pathToLoad As String = FindPlayablePath(candidates)
+        If String.IsNullOrEmpty(pathToLoad) Then
+            Return Nothing
+        End If
+        Dim cacheKey As String = pathToLoad & "|" & size.ToString()
+        Dim cached As Bitmap = Nothing
+        If _miniPreviewCache.TryGetValue(cacheKey, cached) Then
+            Return cached
+        End If
+        Dim bmp As Bitmap = LoadProcessedSprite(pathToLoad, size)
+        If bmp IsNot Nothing Then
+            _miniPreviewCache(cacheKey) = bmp
+        End If
+        Return bmp
+    End Function
+
+    Public Sub SetMasterGender(gender As String)
+        Dim norm As String = If(String.Equals(gender, "Male", StringComparison.OrdinalIgnoreCase), "Male", "Female")
+        _masterGender = norm
+        If _activePair Is Nothing OrElse _activePair.UsesGenderToggle Then
+            ReloadPlayerSprite()
+        End If
+    End Sub
+
+    Public Sub ToggleMasterGender()
+        SetMasterGender(If(String.Equals(_masterGender, "Male", StringComparison.OrdinalIgnoreCase), "Female", "Male"))
+    End Sub
+
+    Public Function GetMasterPreview(isMale As Boolean) As Bitmap
+        If isMale Then
+            If _masterMalePreview Is Nothing AndAlso Not String.IsNullOrEmpty(_masterMalePath) Then
+                _masterMalePreview = LoadProcessedSprite(_masterMalePath, MasterPreviewSize)
+            End If
+            Return _masterMalePreview
+        Else
+            If _masterFemalePreview Is Nothing AndAlso Not String.IsNullOrEmpty(_masterFemalePath) Then
+                _masterFemalePreview = LoadProcessedSprite(_masterFemalePath, MasterPreviewSize)
+            End If
+            Return _masterFemalePreview
+        End If
+    End Function
+
+    Public Sub CyclePlayerSprite(delta As Integer)
+        ToggleMasterGender()
     End Sub
 
     Public Sub CyclePartnerSprite(delta As Integer)
-        Dim src As List(Of String) = GetCharacterSourcePaths()
+        Dim src As List(Of String) = GetServantSourcePaths()
         If src.Count = 0 Then
             Return
         End If
@@ -259,21 +522,15 @@ Public Module AssetManager
     End Sub
 
     Public Sub RandomizeCharacterSprites(rng As Random)
-        Dim src As List(Of String) = GetCharacterSourcePaths()
+        Dim src As List(Of String) = GetServantSourcePaths()
         If src.Count = 0 Then
             Return
         End If
-        _playerSpriteIndex = rng.Next(src.Count)
         If src.Count > 1 Then
-            Dim nextIdx As Integer = rng.Next(src.Count)
-            If nextIdx = _playerSpriteIndex Then
-                nextIdx = (_playerSpriteIndex + 1) Mod src.Count
-            End If
-            _partnerSpriteIndex = nextIdx
+            _partnerSpriteIndex = rng.Next(src.Count)
         Else
             _partnerSpriteIndex = 0
         End If
-        ReloadPlayerSprite()
         ReloadPartnerSprite()
     End Sub
 
@@ -286,16 +543,23 @@ Public Module AssetManager
             _playerMenuVariant.Dispose()
             _playerMenuVariant = Nothing
         End If
+        _hasMasterCustomSprite = False
 
-        Dim src As List(Of String) = GetCharacterSourcePaths()
-        If src.Count = 0 Then
+        Dim pathToLoad As String
+        If _activePair IsNot Nothing AndAlso Not _activePair.UsesGenderToggle Then
+            pathToLoad = FindPlayablePath(_activePair.MasterFileCandidates)
+        Else
+            pathToLoad = GetMasterPathForGender(_masterGender)
+        End If
+        If String.IsNullOrEmpty(pathToLoad) Then
             Return
         End If
-        Dim bmp As Bitmap = LoadProcessedSprite(src(_playerSpriteIndex), MaxCharacterSpriteSize)
+        Dim bmp As Bitmap = LoadProcessedSprite(pathToLoad, MaxCharacterSpriteSize)
         If bmp IsNot Nothing Then
             _playerVariant = CreateSpriteVariant(bmp)
+            _hasMasterCustomSprite = True
         End If
-        Dim menuBmp As Bitmap = LoadProcessedSprite(src(_playerSpriteIndex), MaxMenuSpriteSize)
+        Dim menuBmp As Bitmap = LoadProcessedSprite(pathToLoad, MaxMenuSpriteSize)
         If menuBmp IsNot Nothing Then
             _playerMenuVariant = CreateSpriteVariant(menuBmp)
         End If
@@ -310,16 +574,26 @@ Public Module AssetManager
             _partnerMenuVariant.Dispose()
             _partnerMenuVariant = Nothing
         End If
+        _hasServantCustomSprite = False
 
-        Dim src As List(Of String) = GetCharacterSourcePaths()
-        If src.Count = 0 Then
+        Dim pathToLoad As String = String.Empty
+        If _activePair IsNot Nothing Then
+            pathToLoad = FindPlayablePath(_activePair.ServantFileCandidates)
+        Else
+            Dim src As List(Of String) = GetServantSourcePaths()
+            If src.Count > 0 Then
+                pathToLoad = src(Math.Clamp(_partnerSpriteIndex, 0, src.Count - 1))
+            End If
+        End If
+        If String.IsNullOrEmpty(pathToLoad) Then
             Return
         End If
-        Dim bmp As Bitmap = LoadProcessedSprite(src(_partnerSpriteIndex), MaxCharacterSpriteSize)
+        Dim bmp As Bitmap = LoadProcessedSprite(pathToLoad, MaxCharacterSpriteSize)
         If bmp IsNot Nothing Then
             _partnerVariant = CreateSpriteVariant(bmp)
+            _hasServantCustomSprite = True
         End If
-        Dim menuBmp As Bitmap = LoadProcessedSprite(src(_partnerSpriteIndex), MaxMenuSpriteSize)
+        Dim menuBmp As Bitmap = LoadProcessedSprite(pathToLoad, MaxMenuSpriteSize)
         If menuBmp IsNot Nothing Then
             _partnerMenuVariant = CreateSpriteVariant(menuBmp)
         End If
@@ -345,6 +619,7 @@ Public Module AssetManager
         Dim bossBmp As Bitmap = LoadProcessedSprite(shuffled(0), MaxBossSpriteSize)
         If bossBmp IsNot Nothing Then
             _sessionBossVariant = CreateSpriteVariant(bossBmp)
+            _sessionBossName = Path.GetFileNameWithoutExtension(shuffled(0))
         End If
 
         ' Up to maxCount random enemy sprites
@@ -357,6 +632,7 @@ Public Module AssetManager
             Dim bmp As Bitmap = LoadProcessedSprite(shuffled(i), MaxEnemySpriteSize)
             If bmp IsNot Nothing Then
                 _sessionEnemyVariants.Add(CreateSpriteVariant(bmp))
+                _sessionEnemyNames.Add(Path.GetFileNameWithoutExtension(shuffled(i)))
                 loaded += 1
             End If
         Next
@@ -365,8 +641,64 @@ Public Module AssetManager
             Dim fallbackBmp As Bitmap = LoadProcessedSprite(shuffled(0), MaxEnemySpriteSize)
             If fallbackBmp IsNot Nothing Then
                 _sessionEnemyVariants.Add(CreateSpriteVariant(fallbackBmp))
+                _sessionEnemyNames.Add(Path.GetFileNameWithoutExtension(shuffled(0)))
             End If
         End If
+    End Sub
+
+    Public Function GetSessionEnemyName(index As Integer) As String
+        If index < 0 OrElse index >= _sessionEnemyNames.Count Then
+            Return String.Empty
+        End If
+        Return _sessionEnemyNames(index)
+    End Function
+
+    Public Function IsPlayableOrigin(originId As String) As Boolean
+        If String.IsNullOrEmpty(originId) Then
+            Return False
+        End If
+        Return _playableIdSet.Contains(originId)
+    End Function
+
+    Public Function GetCodexThumbnail(originId As String) As Bitmap
+        If String.IsNullOrEmpty(originId) Then
+            Return Nothing
+        End If
+        Dim cached As Bitmap = Nothing
+        If _codexThumbCache.TryGetValue(originId, cached) Then
+            Return cached
+        End If
+        Dim fullPath As String = String.Empty
+        If Not _codexPathById.TryGetValue(originId, fullPath) Then
+            Return Nothing
+        End If
+        Dim bmp As Bitmap = LoadProcessedSprite(fullPath, CodexThumbSize)
+        If bmp Is Nothing Then
+            Return Nothing
+        End If
+        While _codexThumbCache.Count >= MaxCodexThumbCache AndAlso _codexThumbOrder.Count > 0
+            Dim evictKey As String = _codexThumbOrder.Dequeue()
+            Dim evictBmp As Bitmap = Nothing
+            If _codexThumbCache.TryGetValue(evictKey, evictBmp) Then
+                _codexThumbCache.Remove(evictKey)
+                If evictBmp IsNot Nothing Then
+                    evictBmp.Dispose()
+                End If
+            End If
+        End While
+        _codexThumbCache(originId) = bmp
+        _codexThumbOrder.Enqueue(originId)
+        Return bmp
+    End Function
+
+    Public Sub ClearCodexThumbCache()
+        For Each kv As KeyValuePair(Of String, Bitmap) In _codexThumbCache
+            If kv.Value IsNot Nothing Then
+                kv.Value.Dispose()
+            End If
+        Next
+        _codexThumbCache.Clear()
+        _codexThumbOrder.Clear()
     End Sub
 
     Public Function GetEnemyVariant(index As Integer) As SpriteVariant
@@ -386,6 +718,8 @@ Public Module AssetManager
             sv.Dispose()
         Next
         _sessionEnemyVariants.Clear()
+        _sessionEnemyNames.Clear()
+        _sessionBossName = String.Empty
 
         If _sessionBossVariant IsNot Nothing Then
             _sessionBossVariant.Dispose()
@@ -395,6 +729,19 @@ Public Module AssetManager
 
     Public Sub DisposeAll()
         DisposeSessionEnemyPool()
+        ClearCodexThumbCache()
+        For Each kv As KeyValuePair(Of String, Bitmap) In _miniPreviewCache
+            If kv.Value IsNot Nothing Then
+                kv.Value.Dispose()
+            End If
+        Next
+        _miniPreviewCache.Clear()
+        For Each kv As KeyValuePair(Of String, Bitmap) In _itemIcons
+            If kv.Value IsNot Nothing Then
+                kv.Value.Dispose()
+            End If
+        Next
+        _itemIcons.Clear()
 
         If _playerVariant IsNot Nothing Then
             _playerVariant.Dispose()
@@ -412,11 +759,78 @@ Public Module AssetManager
             _partnerMenuVariant.Dispose()
             _partnerMenuVariant = Nothing
         End If
+        If _masterFemalePreview IsNot Nothing Then
+            _masterFemalePreview.Dispose()
+            _masterFemalePreview = Nothing
+        End If
+        If _masterMalePreview IsNot Nothing Then
+            _masterMalePreview.Dispose()
+            _masterMalePreview = Nothing
+        End If
         If _backgroundImage IsNot Nothing Then
             _backgroundImage.Dispose()
             _backgroundImage = Nothing
         End If
+        If _terminalBgImage IsNot Nothing Then
+            _terminalBgImage.Dispose()
+            _terminalBgImage = Nothing
+        End If
+        If _titleLogoImage IsNot Nothing Then
+            _titleLogoImage.Dispose()
+            _titleLogoImage = Nothing
+        End If
+        If _titleBgImage IsNot Nothing Then
+            _titleBgImage.Dispose()
+            _titleBgImage = Nothing
+        End If
+        If _bannerChaldeaGateImage IsNot Nothing Then
+            _bannerChaldeaGateImage.Dispose()
+            _bannerChaldeaGateImage = Nothing
+        End If
+        If _bannerStageBlueImage IsNot Nothing Then
+            _bannerStageBlueImage.Dispose()
+            _bannerStageBlueImage = Nothing
+        End If
+        If _bannerStageMagentaImage IsNot Nothing Then
+            _bannerStageMagentaImage.Dispose()
+            _bannerStageMagentaImage = Nothing
+        End If
+        If _bannerStageGoldImage IsNot Nothing Then
+            _bannerStageGoldImage.Dispose()
+            _bannerStageGoldImage = Nothing
+        End If
     End Sub
+
+    Private Sub LoadItemIcons(iconsDir As String)
+        If Not Directory.Exists(iconsDir) Then
+            Return
+        End If
+        For Each f As String In Directory.GetFiles(iconsDir, "icon_*.png", SearchOption.TopDirectoryOnly)
+            Dim stem As String = Path.GetFileNameWithoutExtension(f)
+            If stem.Length > 5 Then
+                Dim slug As String = stem.Substring(5)
+                Dim bmp As Bitmap = LoadBitmapUnlocked(f)
+                If bmp IsNot Nothing Then
+                    _itemIcons(slug) = bmp
+                End If
+            End If
+        Next
+    End Sub
+
+    Public Function GetItemIcon(itemKey As String) As Bitmap
+        Dim slug As String = GameKeys.GetItemIconSlug(itemKey)
+        Dim bmp As Bitmap = Nothing
+        _itemIcons.TryGetValue(slug, bmp)
+        Return bmp
+    End Function
+
+    Private Function LoadOptionalUiBitmap(uiDir As String, fileName As String) As Bitmap
+        Dim fullPath As String = Path.Combine(uiDir, fileName)
+        If File.Exists(fullPath) Then
+            Return LoadBitmapUnlocked(fullPath)
+        End If
+        Return Nothing
+    End Function
 
     Private Function CreateSpriteVariant(baseBmp As Bitmap) As SpriteVariant
         Dim w As Integer = baseBmp.Width

@@ -2,15 +2,29 @@ Option Strict On
 Option Explicit On
 
 Public Enum GameState
+    TitleScreen
     MainMenu
     PlayerSelect
     Shop
+    Missions
+    Profile
     Playing
     Paused
     LevelUp
     ChestReward
     GameOver
     Victory
+End Enum
+
+Public Enum PairNpKind
+    LordCamelot
+    ViyViyViy
+    BolverkGram
+    ConquerorsWrath
+    SudarshanaChakra
+    AnimaAnimusphere
+    FetchFailnaught
+    FirstSunXibalba
 End Enum
 
 Public Enum EnemyKind
@@ -41,6 +55,10 @@ Public Enum ProjectileKind
     HomingSpear
     CrimsonPiercer
     NovaRing
+    RailgunBullet
+    BoomerangBlade
+    GunBullet
+    LightningArc
 End Enum
 
 Public Enum ParticleShape
@@ -59,6 +77,20 @@ Public Enum BossAttackPhase
     None
     Telegraphing
     Executing
+End Enum
+
+Public Enum BossAttackKind
+    Dash
+    Blast
+    Signature
+End Enum
+
+Public Enum ArenaHazardKind
+    FrostZone
+    FlamePillar
+    FaeBloom
+    GateVolley
+    GravityRift
 End Enum
 
 Public Enum PlayMode
@@ -92,9 +124,49 @@ Public Class ServantClassSpec
     Public Property MagnetBonus As Single = 0.0F
 End Class
 
+Public Class MasterServantPairSpec
+    Public Property Id As String = String.Empty
+    Public Property FactionTag As String = "CHALDEA"
+    Public Property MasterName As String = String.Empty
+    Public Property ServantName As String = String.Empty
+    Public Property ClassName As String = String.Empty
+    Public Property ClassShortCode As String = String.Empty
+    Public Property TitleEn As String = String.Empty
+    Public Property TitleId As String = String.Empty
+    Public Property AccentColor As Color = Color.Gold
+    Public Property UsesGenderToggle As Boolean = False
+    Public Property MasterFileCandidates As String() = Array.Empty(Of String)()
+    Public Property ServantFileCandidates As String() = Array.Empty(Of String)()
+    Public Property PrimaryWeaponKey As String = String.Empty
+    Public Property SecondaryWeaponKey As String = String.Empty
+    Public Property MaxHpBonus As Integer = 0
+    Public Property DamageBonus As Single = 0.0F
+    Public Property SpeedBonus As Single = 0.0F
+    Public Property CooldownBonus As Single = 0.0F
+    Public Property AreaBonus As Single = 0.0F
+    Public Property CritChance As Single = 0.0F
+    Public Property DashCooldownMult As Single = 1.0F
+    Public Property NpGainMult As Single = 1.0F
+    Public Property MagnetBonus As Single = 0.0F
+    Public Property DamageReduction As Single = 0.0F
+    Public Property BossDamageBonus As Single = 0.0F
+    Public Property ExtraGutsBonus As Integer = 0
+    Public Property PassiveSummaryEn As String = String.Empty
+    Public Property PassiveSummaryId As String = String.Empty
+    Public Property NpKind As PairNpKind = PairNpKind.LordCamelot
+    Public Property NpTitle As String = String.Empty
+    Public Property NpEffectEn As String = String.Empty
+    Public Property NpEffectId As String = String.Empty
+    Public Property UnlockCostQP As Integer = 0
+    Public Property UnlockConditionKey As String = "default"
+    Public Property UnlockDescEn As String = String.Empty
+    Public Property UnlockDescId As String = String.Empty
+End Class
+
 Public Class StarterPreset
     Public Property Title As String
     Public Property PrimaryWeaponKey As String
+    Public Property SecondaryWeaponKey As String = String.Empty
     Public Property Description As String
     Public Property AccentColor As Color
 End Class
@@ -140,61 +212,112 @@ Public Class MetaUpgradeSpec
     Public Property AccentColor As Color = Color.Gold
 End Class
 
+Public Class MissionSpec
+    Public Property Id As String = String.Empty
+    Public Property ShortCode As String = String.Empty
+    Public Property TitleEn As String = String.Empty
+    Public Property TitleId As String = String.Empty
+    Public Property DescEn As String = String.Empty
+    Public Property DescId As String = String.Empty
+    Public Property StatKey As String = String.Empty
+    Public Property TargetValue As Integer = 1
+    Public Property RewardQP As Integer = 100
+    Public Property AccentColor As Color = Color.Gold
+End Class
+
 Public Module GameKeys
-    Public Const WeaponExcalibur As String = "Excalibur Slash"
-    Public Const WeaponManaOrb As String = "Mana Orb"
-    Public Const WeaponPartnerBarrage As String = "Partner Barrage"
-    Public Const WeaponCommandNova As String = "Command Nova"
-    Public Const WeaponHomingSpear As String = "Homing Spear"
+    ' 10 Official Base Weapons
+    Public Const WeaponMusashiBlades As String = "Musashi's Dual Blades"
+    Public Const WeaponBlackKeys As String = "Black Keys"
+    Public Const WeaponMedjed As String = "Medjed-sama"
+    Public Const WeaponMiniTarasque As String = "Mini Tarasque"
+    Public Const WeaponSakeGourd As String = "Shinpen Kidokushu"
+    Public Const WeaponFiveStones As String = "Five Stones"
+    Public Const WeaponAgeOfBabylon As String = "Age of Babylon"
+    Public Const WeaponExcalibur As String = "Excalibur"
+    Public Const WeaponGaeBolg As String = "Gae Bolg"
+    Public Const WeaponFireDragonFan As String = "Fire Dragon Fan"
 
-    Public Const PassiveAttackCrest As String = "Attack Crest"
-    Public Const PassiveAgilityBoots As String = "Agility Boots"
-    Public Const PassiveHasteRune As String = "Haste Rune"
-    Public Const PassiveAreaTome As String = "Area Tome"
-    Public Const PassiveQuartzMagnet As String = "Quartz Magnet"
+    ' 10 Official Passive Items
+    Public Const PassiveBushidoManga As String = "Magical Bushido Musashi"
+    Public Const PassiveAssassinMask As String = "Assassin's Mask"
+    Public Const PassiveTutangohan As String = "Tutankhamun Rice"
+    Public Const PassiveSparrowBounty As String = "Sparrow's Bounty"
+    Public Const PassiveGoldenOnigiri As String = "Golden Onigiri"
+    Public Const PassiveSpecialDango As String = "Special Dango"
+    Public Const PassiveChalice As String = "Chalice of Treasure"
+    Public Const PassiveAltrium As String = "Altrium"
+    Public Const PassiveCheesecake As String = "Cheesecake"
+    Public Const PassivePumpkinLantern As String = "Pumpkin Lantern"
 
-    Public Const EvoVictoryBeam As String = "Victory Beam"
-    Public Const EvoCelestialRing As String = "Celestial Ring"
-    Public Const EvoUnlimitedVolley As String = "Unlimited Volley"
-    Public Const EvoGrandSingularity As String = "Grand Singularity"
-    Public Const EvoCrimsonPiercer As String = "Crimson Piercer"
+    ' 10 Official Synthesized / Evolved Weapons
+    Public Const EvoSixRealms As String = "Six Realms Five Planes"
+    Public Const EvoKnightOfOwner As String = "Knight of Owner"
+    Public Const EvoRamesseum As String = "Ramesseum Tentyris"
+    Public Const EvoUnlimitedBladeWorks As String = "Unlimited Blade Works"
+    Public Const EvoKusanagi As String = "Kusanagi Great Sword"
+    Public Const EvoApolloPlush As String = "Apollo Plush Toy"
+    Public Const EvoEnumaElish As String = "Enuma Elish"
+    Public Const EvoSecretCalibur As String = "Unnamed Victory Sword"
+    Public Const EvoCurruidCoinhen As String = "Creed Coinhen"
+    Public Const EvoPillowFight As String = "Lingerie Pillow Fight"
 
     Public Const ConsumableGoldenApple As String = "Golden Apple"
 
     Public ReadOnly AllWeapons As String() = {
+        WeaponMusashiBlades,
+        WeaponBlackKeys,
+        WeaponMedjed,
+        WeaponMiniTarasque,
+        WeaponSakeGourd,
+        WeaponFiveStones,
+        WeaponAgeOfBabylon,
         WeaponExcalibur,
-        WeaponManaOrb,
-        WeaponPartnerBarrage,
-        WeaponCommandNova,
-        WeaponHomingSpear
+        WeaponGaeBolg,
+        WeaponFireDragonFan
     }
 
     Public ReadOnly AllPassives As String() = {
-        PassiveAttackCrest,
-        PassiveAgilityBoots,
-        PassiveHasteRune,
-        PassiveAreaTome,
-        PassiveQuartzMagnet
+        PassiveBushidoManga,
+        PassiveAssassinMask,
+        PassiveTutangohan,
+        PassiveSparrowBounty,
+        PassiveGoldenOnigiri,
+        PassiveSpecialDango,
+        PassiveChalice,
+        PassiveAltrium,
+        PassiveCheesecake,
+        PassivePumpkinLantern
     }
 
     Public ReadOnly StarterPresets As StarterPreset() = {
         New StarterPreset() With {
             .Title = "Saber Vanguard",
             .PrimaryWeaponKey = WeaponExcalibur,
-            .Description = "Excalibur Slash + Partner Barrage. Strong close-range crescent slashes.",
+            .SecondaryWeaponKey = WeaponBlackKeys,
+            .Description = "Excalibur + Black Keys. Radiant golden sword arcs with rapid key throws.",
             .AccentColor = Color.FromArgb(245, 205, 78)
         },
         New StarterPreset() With {
-            .Title = "Astral Guardian",
-            .PrimaryWeaponKey = WeaponManaOrb,
-            .Description = "Mana Orb + Partner Barrage. Orbiting energy orbs protect your flank.",
+            .Title = "Pharaoh Guardian",
+            .PrimaryWeaponKey = WeaponMedjed,
+            .SecondaryWeaponKey = WeaponFiveStones,
+            .Description = "Medjed-sama + Five Stones. Orbiting Medjed spirits & seeking sling stones.",
             .AccentColor = Color.FromArgb(95, 205, 255)
         },
         New StarterPreset() With {
-            .Title = "Crimson Hunter",
-            .PrimaryWeaponKey = WeaponHomingSpear,
-            .Description = "Homing Spear + Partner Barrage. Auto-seeking long-range spears.",
+            .Title = "Crimson Lancer",
+            .PrimaryWeaponKey = WeaponGaeBolg,
+            .SecondaryWeaponKey = WeaponAgeOfBabylon,
+            .Description = "Gae Bolg + Age of Babylon. Anti-boss piercing lance & golden sword volleys.",
             .AccentColor = Color.FromArgb(245, 82, 102)
+        },
+        New StarterPreset() With {
+            .Title = "Blazing Ronin",
+            .PrimaryWeaponKey = WeaponMusashiBlades,
+            .SecondaryWeaponKey = WeaponFireDragonFan,
+            .Description = "Musashi's Dual Blades + Fire Dragon Fan. Crossed katana cuts & flame waves.",
+            .AccentColor = Color.FromArgb(255, 138, 76)
         }
     }
 
@@ -254,6 +377,288 @@ Public Module GameKeys
             .MaxHpBonus = -20
         }
     }
+
+    Public ReadOnly AllMasterServantPairs As MasterServantPairSpec() = {
+        New MasterServantPairSpec() With {
+            .Id = "chaldea",
+            .FactionTag = "CHALDEA",
+            .MasterName = "Gudako",
+            .ServantName = "Mash Kyrielight",
+            .ClassName = "Shielder",
+            .ClassShortCode = "SHD",
+            .TitleEn = "Shield of Chaldea",
+            .TitleId = "Perisai Chaldea",
+            .AccentColor = Color.FromArgb(148, 178, 255),
+            .UsesGenderToggle = True,
+            .MasterFileCandidates = {"Gudako", "Gudao"},
+            .ServantFileCandidates = {"Mash"},
+            .PrimaryWeaponKey = WeaponMedjed,
+            .SecondaryWeaponKey = WeaponExcalibur,
+            .MaxHpBonus = 35,
+            .AreaBonus = 0.10F,
+            .DamageReduction = 0.15F,
+            .PassiveSummaryEn = "+35 HP • -15% Damage Taken • +10% Area",
+            .PassiveSummaryId = "+35 HP • -15% Damage Masuk • +10% Area",
+            .NpKind = PairNpKind.LordCamelot,
+            .NpTitle = "LORD CAMELOT: FORTRESS OF CHALDEA",
+            .NpEffectEn = "AoE Fortress Blast + Heals 35% Max HP + +2.2s Extra Invulnerability.",
+            .NpEffectId = "Ledakan AoE Benteng + Heal 35% Max HP + Kebal Ekstra +2.2 detik.",
+            .UnlockCostQP = 0,
+            .UnlockConditionKey = "default",
+            .UnlockDescEn = "Unlocked by default",
+            .UnlockDescId = "Terbuka sejak awal"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb1_kadoc",
+            .FactionTag = "LB1",
+            .MasterName = "Kadoc Zemlupus",
+            .ServantName = "Anastasia",
+            .ClassName = "Caster",
+            .ClassShortCode = "CAS",
+            .TitleEn = "Permafrost Principality",
+            .TitleId = "Kadipaten Es Abadi",
+            .AccentColor = Color.FromArgb(128, 224, 255),
+            .MasterFileCandidates = {"Kadoc"},
+            .ServantFileCandidates = {"Anastasia"},
+            .PrimaryWeaponKey = WeaponMiniTarasque,
+            .SecondaryWeaponKey = WeaponFiveStones,
+            .CooldownBonus = -0.16F,
+            .NpGainMult = 1.40F,
+            .MagnetBonus = 35.0F,
+            .PassiveSummaryEn = "-16% Cooldown • +40% NP Gain • +35px Magnet",
+            .PassiveSummaryId = "-16% Cooldown • +40% Isi NP • +35px Magnet",
+            .NpKind = PairNpKind.ViyViyViy,
+            .NpTitle = "VIY VIY VIY: FROST OF THE TSAR",
+            .NpEffectEn = "AoE Blizzard + Freezes enemies (4.5s) & slows Bosses (2.2s).",
+            .NpEffectId = "Badai Es AoE + Bekukan musuh (4.5d) & perlambat Boss (2.2d).",
+            .UnlockCostQP = 400,
+            .UnlockConditionKey = "stage_1",
+            .UnlockDescEn = "Clear Stage 1 or Unlock for 400 QP",
+            .UnlockDescId = "Selesaikan Stage 1 atau Buka 400 QP"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb2_ophelia",
+            .FactionTag = "LB2",
+            .MasterName = "Ophelia Phamrsolone",
+            .ServantName = "Sigurd",
+            .ClassName = "Saber",
+            .ClassShortCode = "SAB",
+            .TitleEn = "Mystic Eye of Retrogression",
+            .TitleId = "Mata Mistik Penentu Takdir",
+            .AccentColor = Color.FromArgb(88, 178, 255),
+            .MasterFileCandidates = {"Ophelia"},
+            .ServantFileCandidates = {"Sigurd"},
+            .PrimaryWeaponKey = WeaponExcalibur,
+            .SecondaryWeaponKey = WeaponMusashiBlades,
+            .MaxHpBonus = 20,
+            .DamageBonus = 0.15F,
+            .AreaBonus = 0.15F,
+            .PassiveSummaryEn = "+20 HP • +15% ATK • +15% Area",
+            .PassiveSummaryId = "+20 HP • +15% ATK • +15% Area",
+            .NpKind = PairNpKind.BolverkGram,
+            .NpTitle = "BOLVERK GRAM: DAWN OF RUIN",
+            .NpEffectEn = "Colossal twin sword burst + 1.6x Bonus Damage against Bosses.",
+            .NpEffectId = "Tebasan ganda raksasa + Bonus Damage 1.6x ke Boss.",
+            .UnlockCostQP = 600,
+            .UnlockConditionKey = "stage_2",
+            .UnlockDescEn = "Clear Stage 2 or Unlock for 600 QP",
+            .UnlockDescId = "Selesaikan Stage 2 atau Buka 600 QP"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb3_hinako",
+            .FactionTag = "LB3",
+            .MasterName = "Hinako Akuta",
+            .ServantName = "Xiang Yu",
+            .ClassName = "Berserker",
+            .ClassShortCode = "BER",
+            .TitleEn = "Crimson True Ancestor",
+            .TitleId = "Leluhur Sejati Merah",
+            .AccentColor = Color.FromArgb(255, 92, 118),
+            .MasterFileCandidates = {"Hinako", "Akuta"},
+            .ServantFileCandidates = {"XiangYu", "Xiang_Yu"},
+            .PrimaryWeaponKey = WeaponMusashiBlades,
+            .SecondaryWeaponKey = WeaponFireDragonFan,
+            .DamageBonus = 0.35F,
+            .SpeedBonus = 0.12F,
+            .MaxHpBonus = -15,
+            .PassiveSummaryEn = "+35% ATK • +12% Speed • -15 HP",
+            .PassiveSummaryId = "+35% ATK • +12% Kecepatan • -15 HP",
+            .NpKind = PairNpKind.ConquerorsWrath,
+            .NpTitle = "CONQUEROR'S WRATH: HEGEMON CLEAVE",
+            .NpEffectEn = "AoE Shockwave + Triggers 6.0s Frenzy (+35% ATK & +20% Speed).",
+            .NpEffectId = "Ledakan AoE + Frenzy 6.0d (+35% ATK & +20% Kecepatan).",
+            .UnlockCostQP = 850,
+            .UnlockConditionKey = "stage_3",
+            .UnlockDescEn = "Clear Stage 3 or Unlock for 850 QP",
+            .UnlockDescId = "Selesaikan Stage 3 atau Buka 850 QP"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb4_pepe",
+            .FactionTag = "LB4",
+            .MasterName = "Scandinavia Peperoncino",
+            .ServantName = "Ashwatthama",
+            .ClassName = "Archer",
+            .ClassShortCode = "ARC",
+            .TitleEn = "Raging Wheel of Karma",
+            .TitleId = "Roda Amarah Karma",
+            .AccentColor = Color.FromArgb(255, 148, 72),
+            .MasterFileCandidates = {"Peperoncino", "Pepe"},
+            .ServantFileCandidates = {"Ashwatthama"},
+            .PrimaryWeaponKey = WeaponSakeGourd,
+            .SecondaryWeaponKey = WeaponFireDragonFan,
+            .CritChance = 0.22F,
+            .CooldownBonus = -0.12F,
+            .SpeedBonus = 0.08F,
+            .PassiveSummaryEn = "+22% Crit • -12% Cooldown • +8% Speed",
+            .PassiveSummaryId = "+22% Crit • -12% Cooldown • +8% Kecepatan",
+            .NpKind = PairNpKind.SudarshanaChakra,
+            .NpTitle = "SUDARSHANA CHAKRA: WHEEL OF WRATH",
+            .NpEffectEn = "AoE Blaze + Calls 12 instant chain-lightning strikes on nearby foes.",
+            .NpEffectId = "Api AoE + Memanggil 12 sambaran petir berantai instan.",
+            .UnlockCostQP = 1100,
+            .UnlockConditionKey = "stage_4",
+            .UnlockDescEn = "Clear Stage 4 or Unlock for 1,100 QP",
+            .UnlockDescId = "Selesaikan Stage 4 atau Buka 1.100 QP"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb5_wodime",
+            .FactionTag = "LB5",
+            .MasterName = "Kirschtaria Wodime",
+            .ServantName = "Caenis",
+            .ClassName = "Lancer",
+            .ClassShortCode = "LAN",
+            .TitleEn = "Grand Astromancer of Atlantis",
+            .TitleId = "Astromancer Agung Atlantis",
+            .AccentColor = Color.FromArgb(255, 214, 86),
+            .MasterFileCandidates = {"Wodime", "Kirschtaria"},
+            .ServantFileCandidates = {"Caenis"},
+            .PrimaryWeaponKey = WeaponGaeBolg,
+            .SecondaryWeaponKey = WeaponAgeOfBabylon,
+            .SpeedBonus = 0.18F,
+            .DashCooldownMult = 0.70F,
+            .DamageBonus = 0.12F,
+            .CritChance = 0.15F,
+            .PassiveSummaryEn = "+18% SPD • -30% Dash CD • +12% ATK • +15% Crit",
+            .PassiveSummaryId = "+18% SPD • -30% Dash CD • +12% ATK • +15% Crit",
+            .NpKind = PairNpKind.AnimaAnimusphere,
+            .NpTitle = "ANIMA ANIMUSPHERE: STARLIGHT METEOR",
+            .NpEffectEn = "3-wave Starlight Meteor AoE rain + Immediately resets Dash CD.",
+            .NpEffectId = "Hujan Meteor Starlight 3 gelombang + Reset Cooldown Dash.",
+            .UnlockCostQP = 1500,
+            .UnlockConditionKey = "stage_5",
+            .UnlockDescEn = "Clear Stage 5 or Unlock for 1,500 QP",
+            .UnlockDescId = "Selesaikan Stage 5 atau Buka 1.500 QP"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb6_beryl",
+            .FactionTag = "LB6",
+            .MasterName = "Beryl Gut",
+            .ServantName = "Baobhan Sith",
+            .ClassName = "Archer",
+            .ClassShortCode = "FAE",
+            .TitleEn = "Curse of Britain",
+            .TitleId = "Kutukan Tanah Fae",
+            .AccentColor = Color.FromArgb(236, 92, 156),
+            .MasterFileCandidates = {"Beryl"},
+            .ServantFileCandidates = {"BaobhanSith", "Baobhan_Sith"},
+            .PrimaryWeaponKey = WeaponBlackKeys,
+            .SecondaryWeaponKey = WeaponGaeBolg,
+            .CritChance = 0.28F,
+            .BossDamageBonus = 0.15F,
+            .CooldownBonus = -0.08F,
+            .PassiveSummaryEn = "+28% Crit • +15% Boss Damage • -8% Cooldown",
+            .PassiveSummaryId = "+28% Crit • +15% Boss Damage • -8% Cooldown",
+            .NpKind = PairNpKind.FetchFailnaught,
+            .NpTitle = "FETCH FAILNAUGHT: CURSED VOLLEY",
+            .NpEffectEn = "Fires 6 piercing cursed lances + Lifesteal +20% Max HP.",
+            .NpEffectId = "Menembakkan 6 tombak kutukan penembus + Lifesteal +20% Max HP.",
+            .UnlockCostQP = 1800,
+            .UnlockConditionKey = "bosses_10",
+            .UnlockDescEn = "Defeat 10 Bosses or Unlock for 1,800 QP",
+            .UnlockDescId = "Kalahkan 10 Boss atau Buka 1.800 QP"
+        },
+        New MasterServantPairSpec() With {
+            .Id = "lb7_daybit",
+            .FactionTag = "LB7",
+            .MasterName = "Daybit Sem Void",
+            .ServantName = "Tezcatlipoca",
+            .ClassName = "Assassin",
+            .ClassShortCode = "GRD",
+            .TitleEn = "Grand of Smoking Mirror",
+            .TitleId = "Grand Cermin Berasap",
+            .AccentColor = Color.FromArgb(198, 138, 255),
+            .MasterFileCandidates = {"Daybit"},
+            .ServantFileCandidates = {"Tezcatlipoca"},
+            .PrimaryWeaponKey = WeaponAgeOfBabylon,
+            .SecondaryWeaponKey = WeaponBlackKeys,
+            .CritChance = 0.20F,
+            .NpGainMult = 1.25F,
+            .SpeedBonus = 0.10F,
+            .ExtraGutsBonus = 1,
+            .PassiveSummaryEn = "+20% Crit • +25% NP Gain • +10% SPD • +1 Guts",
+            .PassiveSummaryId = "+20% Crit • +25% Isi NP • +10% SPD • +1 Guts",
+            .NpKind = PairNpKind.FirstSunXibalba,
+            .NpTitle = "FIRST SUN XIBALBA: SMOKING MIRROR",
+            .NpEffectEn = "1.35x Execution AoE Damage + +2.0s Extra Invulnerability.",
+            .NpEffectId = "Damage Eksekusi AoE 1.35x + Kebal Ekstra +2.0 detik.",
+            .UnlockCostQP = 2200,
+            .UnlockConditionKey = "endless_300",
+            .UnlockDescEn = "Survive 5:00 Endless or Unlock for 2,200 QP",
+            .UnlockDescId = "Bertahan 5:00 Endless atau Buka 2.200 QP"
+        }
+    }
+
+    Public Function FindPairById(pairId As String) As MasterServantPairSpec
+        If Not String.IsNullOrWhiteSpace(pairId) Then
+            For Each pair As MasterServantPairSpec In AllMasterServantPairs
+                If String.Equals(pair.Id, pairId, StringComparison.OrdinalIgnoreCase) Then
+                    Return pair
+                End If
+            Next
+        End If
+        Return AllMasterServantPairs(0)
+    End Function
+
+    Public Function FindPairIndexById(pairId As String) As Integer
+        If Not String.IsNullOrWhiteSpace(pairId) Then
+            For i As Integer = 0 To AllMasterServantPairs.Length - 1
+                If String.Equals(AllMasterServantPairs(i).Id, pairId, StringComparison.OrdinalIgnoreCase) Then
+                    Return i
+                End If
+            Next
+        End If
+        Return 0
+    End Function
+
+    Public Function GetPairMasterDisplayName(pair As MasterServantPairSpec, masterGender As String) As String
+        If pair Is Nothing Then
+            Return "Gudako"
+        End If
+        If pair.UsesGenderToggle Then
+            Return If(String.Equals(masterGender, "Male", StringComparison.OrdinalIgnoreCase), "Gudao", "Gudako")
+        End If
+        Return pair.MasterName
+    End Function
+
+    Public Function GetPairTitle(pair As MasterServantPairSpec, isIndonesian As Boolean) As String
+        If pair Is Nothing Then Return String.Empty
+        Return If(isIndonesian, pair.TitleId, pair.TitleEn)
+    End Function
+
+    Public Function GetPairPassiveSummary(pair As MasterServantPairSpec, isIndonesian As Boolean) As String
+        If pair Is Nothing Then Return String.Empty
+        Return If(isIndonesian, pair.PassiveSummaryId, pair.PassiveSummaryEn)
+    End Function
+
+    Public Function GetPairNpEffect(pair As MasterServantPairSpec, isIndonesian As Boolean) As String
+        If pair Is Nothing Then Return String.Empty
+        Return If(isIndonesian, pair.NpEffectId, pair.NpEffectEn)
+    End Function
+
+    Public Function GetPairUnlockDesc(pair As MasterServantPairSpec, isIndonesian As Boolean) As String
+        If pair Is Nothing Then Return String.Empty
+        Return If(isIndonesian, pair.UnlockDescId, pair.UnlockDescEn)
+    End Function
 
     Public ReadOnly AllMetaUpgrades As MetaUpgradeSpec() = {
         New MetaUpgradeSpec() With {
@@ -388,11 +793,13 @@ Public Module GameKeys
         End If
         Select Case preset.PrimaryWeaponKey
             Case WeaponExcalibur
-                Return "Excalibur Slash + Partner Barrage. Kuat untuk tebasan jarak dekat."
-            Case WeaponManaOrb
-                Return "Mana Orb + Partner Barrage. Bola energi berputar melindungi badan."
-            Case WeaponHomingSpear
-                Return "Homing Spear + Partner Barrage. Tombak pelacak otomatis jarak jauh."
+                Return "Excalibur + Black Keys. Tebasan pedang emas bercahaya dan lemparan Black Key cepat."
+            Case WeaponMedjed
+                Return "Medjed-sama + Five Stones. Roh Medjed berputar melindungi diri & batu pelacak."
+            Case WeaponGaeBolg
+                Return "Gae Bolg + Age of Babylon. Tombak penembus anti-boss & rentetan pedang emas."
+            Case WeaponMusashiBlades
+                Return "Musashi's Dual Blades + Fire Dragon Fan. Tebasan katana ganda & gelombang api."
             Case Else
                 Return preset.Description
         End Select
@@ -409,6 +816,17 @@ Public Module GameKeys
             Case "babylon" : Return "Pelataran batu emas & segel matahari"
             Case "singularity" : Return "Retakan astral ungu & bintang leyline"
             Case Else : Return stage.Subtitle
+        End Select
+    End Function
+
+    Public Function GetStageHazardName(stageId As String, isIndonesian As Boolean) As String
+        Select Case stageId
+            Case "chaldea" : Return If(isIndonesian, "Zona Beku Badai Salju", "Blizzard Frost Zones")
+            Case "fuyuki" : Return If(isIndonesian, "Pilar Api Singularitas", "Burning Singularity Pillars")
+            Case "avalon" : Return If(isIndonesian, "Lingkaran Suaka Fae Avalon", "Avalon Fae Sanctuary Rings")
+            Case "babylon" : Return If(isIndonesian, "Hujan Pedang Gate of Babylon", "Gate of Babylon Rain")
+            Case "singularity" : Return If(isIndonesian, "Retakan Gravitasi Astral", "Astral Gravity Rifts")
+            Case Else : Return If(isIndonesian, "Anomali Singularitas", "Singularity Anomaly")
         End Select
     End Function
 
@@ -444,44 +862,84 @@ Public Module GameKeys
 
     Public ReadOnly AllEvolutions As EvolutionRecipe() = {
         New EvolutionRecipe() With {
+            .WeaponKey = WeaponMusashiBlades,
+            .PassiveKey = PassiveBushidoManga,
+            .EvolutionKey = EvoSixRealms,
+            .ShortCode = "6R",
+            .AccentColor = Color.FromArgb(255, 168, 74),
+            .Description = "The Six Realms and Five Rings, and the Kurikara Celestial Phenomenon: 6-way blazing katana storm."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponBlackKeys,
+            .PassiveKey = PassiveAssassinMask,
+            .EvolutionKey = EvoKnightOfOwner,
+            .ShortCode = "KOH",
+            .AccentColor = Color.FromArgb(192, 92, 232),
+            .Description = "Knight of Honor: hijacks a Berserker rotary minigun firing relentless piercing volleys."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponMedjed,
+            .PassiveKey = PassiveTutangohan,
+            .EvolutionKey = EvoRamesseum,
+            .ShortCode = "RAM",
+            .AccentColor = Color.FromArgb(255, 208, 72),
+            .Description = "Ramesseum Tentyris: 8 spinning twin golden sun pyramids crushing all surrounding foes."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponMiniTarasque,
+            .PassiveKey = PassiveSparrowBounty,
+            .EvolutionKey = EvoUnlimitedBladeWorks,
+            .ShortCode = "UBW",
+            .AccentColor = Color.FromArgb(228, 236, 252),
+            .Description = "Unlimited Blade Works: unleashes 6 paired Kanshou & Bakuya swords sweeping back and forth."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponSakeGourd,
+            .PassiveKey = PassiveGoldenOnigiri,
+            .EvolutionKey = EvoKusanagi,
+            .ShortCode = "KUS",
+            .AccentColor = Color.FromArgb(108, 228, 255),
+            .Description = "Divine Sword, Kusanagi Great Sword: radiant thunder slashes chaining up to 10 targets."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponFiveStones,
+            .PassiveKey = PassiveSpecialDango,
+            .EvolutionKey = EvoApolloPlush,
+            .ShortCode = "APL",
+            .AccentColor = Color.FromArgb(255, 228, 128),
+            .Description = "Apollo Plush Toy: launches seeking celestial sheep plushies that detonate on impact."
+        },
+        New EvolutionRecipe() With {
+            .WeaponKey = WeaponAgeOfBabylon,
+            .PassiveKey = PassiveChalice,
+            .EvolutionKey = EvoEnumaElish,
+            .ShortCode = "EA",
+            .AccentColor = Color.FromArgb(255, 76, 86),
+            .Description = "Enuma Elish: fires Ea's colossal crimson-gold rupture beam tearing through entire waves."
+        },
+        New EvolutionRecipe() With {
             .WeaponKey = WeaponExcalibur,
-            .PassiveKey = PassiveAttackCrest,
-            .EvolutionKey = EvoVictoryBeam,
-            .ShortCode = "VB",
-            .AccentColor = Color.FromArgb(255, 215, 78),
-            .Description = "Evolves Excalibur Slash: unleashes a wide radiant golden beam that pierces through entire waves of enemies."
+            .PassiveKey = PassiveAltrium,
+            .EvolutionKey = EvoSecretCalibur,
+            .ShortCode = "UVS",
+            .AccentColor = Color.FromArgb(255, 218, 86),
+            .Description = "Unnamed Victory Sword: unleashes crossed X-shaped dual light & shadow beams."
         },
         New EvolutionRecipe() With {
-            .WeaponKey = WeaponManaOrb,
-            .PassiveKey = PassiveAgilityBoots,
-            .EvolutionKey = EvoCelestialRing,
-            .ShortCode = "CR",
-            .AccentColor = Color.FromArgb(100, 225, 255),
-            .Description = "Evolves Mana Orb: permanent high-speed ring of 8 astral orbs with wider orbit radius and heavy impact."
+            .WeaponKey = WeaponGaeBolg,
+            .PassiveKey = PassiveCheesecake,
+            .EvolutionKey = EvoCurruidCoinhen,
+            .ShortCode = "CC",
+            .AccentColor = Color.FromArgb(245, 72, 92),
+            .Description = "Creed Coinhen: 3-lance crimson railgun barrage prioritizing Bosses with high pierce."
         },
         New EvolutionRecipe() With {
-            .WeaponKey = WeaponPartnerBarrage,
-            .PassiveKey = PassiveHasteRune,
-            .EvolutionKey = EvoUnlimitedVolley,
-            .ShortCode = "UV",
-            .AccentColor = Color.FromArgb(200, 145, 255),
-            .Description = "Evolves Partner Barrage: rapid-fire volley targeting up to 4 enemies simultaneously with piercing astral bolts."
-        },
-        New EvolutionRecipe() With {
-            .WeaponKey = WeaponCommandNova,
-            .PassiveKey = PassiveAreaTome,
-            .EvolutionKey = EvoGrandSingularity,
-            .ShortCode = "GS",
-            .AccentColor = Color.FromArgb(255, 130, 88),
-            .Description = "Evolves Command Nova: colossal radial shockwave that crushes nearby foes with massive knockback."
-        },
-        New EvolutionRecipe() With {
-            .WeaponKey = WeaponHomingSpear,
-            .PassiveKey = PassiveQuartzMagnet,
-            .EvolutionKey = EvoCrimsonPiercer,
-            .ShortCode = "CP",
-            .AccentColor = Color.FromArgb(255, 72, 92),
-            .Description = "Evolves Homing Spear: launches blazing crimson lances that pierce multiple foes and prioritize Boss Servants."
+            .WeaponKey = WeaponFireDragonFan,
+            .PassiveKey = PassivePumpkinLantern,
+            .EvolutionKey = EvoPillowFight,
+            .ShortCode = "LPF",
+            .AccentColor = Color.FromArgb(255, 138, 198),
+            .Description = "Lingerie Pillow Fight: hurls chaotic explosive YES & NO pillows with huge knockback."
         }
     }
 
@@ -505,47 +963,118 @@ Public Module GameKeys
 
     Public Function GetItemShortCode(key As String) As String
         Select Case key
+            Case WeaponMusashiBlades : Return "MD"
+            Case WeaponBlackKeys : Return "BK"
+            Case WeaponMedjed : Return "MJ"
+            Case WeaponMiniTarasque : Return "MT"
+            Case WeaponSakeGourd : Return "SK"
+            Case WeaponFiveStones : Return "5S"
+            Case WeaponAgeOfBabylon : Return "AB"
             Case WeaponExcalibur : Return "EX"
-            Case WeaponManaOrb : Return "MO"
-            Case WeaponPartnerBarrage : Return "PB"
-            Case WeaponCommandNova : Return "CN"
-            Case WeaponHomingSpear : Return "HS"
-            Case PassiveAttackCrest : Return "ATK"
-            Case PassiveAgilityBoots : Return "AGI"
-            Case PassiveHasteRune : Return "CD"
-            Case PassiveAreaTome : Return "AOE"
-            Case PassiveQuartzMagnet : Return "MAG"
-            Case EvoVictoryBeam : Return "VB"
-            Case EvoCelestialRing : Return "CR"
-            Case EvoUnlimitedVolley : Return "UV"
-            Case EvoGrandSingularity : Return "GS"
-            Case EvoCrimsonPiercer : Return "CP"
+            Case WeaponGaeBolg : Return "GB"
+            Case WeaponFireDragonFan : Return "FF"
+            Case PassiveBushidoManga : Return "BM"
+            Case PassiveAssassinMask : Return "AM"
+            Case PassiveTutangohan : Return "TR"
+            Case PassiveSparrowBounty : Return "SB"
+            Case PassiveGoldenOnigiri : Return "GO"
+            Case PassiveSpecialDango : Return "SD"
+            Case PassiveChalice : Return "CH"
+            Case PassiveAltrium : Return "AL"
+            Case PassiveCheesecake : Return "CC"
+            Case PassivePumpkinLantern : Return "PL"
+            Case EvoSixRealms : Return "6R"
+            Case EvoKnightOfOwner : Return "KOH"
+            Case EvoRamesseum : Return "RAM"
+            Case EvoUnlimitedBladeWorks : Return "UBW"
+            Case EvoKusanagi : Return "KUS"
+            Case EvoApolloPlush : Return "APL"
+            Case EvoEnumaElish : Return "EA"
+            Case EvoSecretCalibur : Return "UVS"
+            Case EvoCurruidCoinhen : Return "CC*"
+            Case EvoPillowFight : Return "LPF"
             Case Else : Return "GA"
+        End Select
+    End Function
+
+    Public Function GetItemIconSlug(key As String) As String
+        Select Case key
+            Case WeaponMusashiBlades : Return "musashi_blades"
+            Case WeaponBlackKeys : Return "black_keys"
+            Case WeaponMedjed : Return "medjed"
+            Case WeaponMiniTarasque : Return "mini_tarasque"
+            Case WeaponSakeGourd : Return "sake_gourd"
+            Case WeaponFiveStones : Return "five_stones"
+            Case WeaponAgeOfBabylon : Return "age_of_babylon"
+            Case WeaponExcalibur : Return "excalibur"
+            Case WeaponGaeBolg : Return "gae_bolg"
+            Case WeaponFireDragonFan : Return "fire_dragon_fan"
+            Case PassiveBushidoManga : Return "bushido_manga"
+            Case PassiveAssassinMask : Return "assassin_mask"
+            Case PassiveTutangohan : Return "tutangohan"
+            Case PassiveSparrowBounty : Return "sparrow_bounty"
+            Case PassiveGoldenOnigiri : Return "golden_onigiri"
+            Case PassiveSpecialDango : Return "special_dango"
+            Case PassiveChalice : Return "chalice"
+            Case PassiveAltrium : Return "altrium"
+            Case PassiveCheesecake : Return "cheesecake"
+            Case PassivePumpkinLantern : Return "pumpkin_lantern"
+            Case EvoSixRealms : Return "six_realms"
+            Case EvoKnightOfOwner : Return "knight_of_owner"
+            Case EvoRamesseum : Return "ramesseum"
+            Case EvoUnlimitedBladeWorks : Return "unlimited_blade_works"
+            Case EvoKusanagi : Return "kusanagi"
+            Case EvoApolloPlush : Return "apollo_plush"
+            Case EvoEnumaElish : Return "enuma_elish"
+            Case EvoSecretCalibur : Return "secret_calibur"
+            Case EvoCurruidCoinhen : Return "curruid_coinhen"
+            Case EvoPillowFight : Return "pillow_fight"
+            Case Else : Return "golden_apple"
         End Select
     End Function
 
     Public Function GetItemColor(key As String) As Color
         Select Case key
-            Case WeaponExcalibur, EvoVictoryBeam
+            Case WeaponMusashiBlades, EvoSixRealms
+                Return Color.FromArgb(255, 168, 86)
+            Case WeaponBlackKeys, EvoKnightOfOwner
+                Return Color.FromArgb(192, 118, 245)
+            Case WeaponMedjed, EvoRamesseum
+                Return Color.FromArgb(255, 214, 92)
+            Case WeaponMiniTarasque, EvoUnlimitedBladeWorks
+                Return Color.FromArgb(210, 224, 248)
+            Case WeaponSakeGourd, EvoKusanagi
+                Return Color.FromArgb(105, 222, 255)
+            Case WeaponFiveStones, EvoApolloPlush
+                Return Color.FromArgb(255, 232, 152)
+            Case WeaponAgeOfBabylon, EvoEnumaElish
+                Return Color.FromArgb(255, 98, 92)
+            Case WeaponExcalibur, EvoSecretCalibur
                 Return Color.FromArgb(245, 205, 78)
-            Case WeaponManaOrb, EvoCelestialRing
-                Return Color.FromArgb(95, 205, 255)
-            Case WeaponPartnerBarrage, EvoUnlimitedVolley
-                Return Color.FromArgb(185, 135, 255)
-            Case WeaponCommandNova, EvoGrandSingularity
-                Return Color.FromArgb(255, 135, 78)
-            Case WeaponHomingSpear, EvoCrimsonPiercer
+            Case WeaponGaeBolg, EvoCurruidCoinhen
                 Return Color.FromArgb(245, 82, 102)
-            Case PassiveAttackCrest
-                Return Color.FromArgb(238, 102, 92)
-            Case PassiveAgilityBoots
-                Return Color.FromArgb(95, 220, 155)
-            Case PassiveHasteRune
-                Return Color.FromArgb(120, 195, 255)
-            Case PassiveAreaTome
-                Return Color.FromArgb(240, 165, 90)
-            Case PassiveQuartzMagnet
-                Return Color.FromArgb(190, 130, 250)
+            Case WeaponFireDragonFan, EvoPillowFight
+                Return Color.FromArgb(255, 138, 188)
+            Case PassiveBushidoManga
+                Return Color.FromArgb(245, 132, 178)
+            Case PassiveAssassinMask
+                Return Color.FromArgb(172, 188, 212)
+            Case PassiveTutangohan
+                Return Color.FromArgb(105, 224, 158)
+            Case PassiveSparrowBounty
+                Return Color.FromArgb(228, 178, 108)
+            Case PassiveGoldenOnigiri
+                Return Color.FromArgb(255, 222, 86)
+            Case PassiveSpecialDango
+                Return Color.FromArgb(255, 168, 188)
+            Case PassiveChalice
+                Return Color.FromArgb(255, 208, 72)
+            Case PassiveAltrium
+                Return Color.FromArgb(130, 212, 255)
+            Case PassiveCheesecake
+                Return Color.FromArgb(255, 215, 118)
+            Case PassivePumpkinLantern
+                Return Color.FromArgb(255, 148, 62)
             Case Else
                 Return Color.FromArgb(255, 215, 95)
         End Select
@@ -553,39 +1082,230 @@ Public Module GameKeys
 
     Public Function GetItemDescription(key As String, nextLevel As Integer) As String
         Select Case key
+            Case WeaponMusashiBlades
+                Return If(nextLevel = 1,
+                    "Sweeps twin crossed katana slashes toward nearby enemies.",
+                    "Increases twin slash damage, arc size, and swing rate. Lv.5 adds rear cross slashes.")
+            Case WeaponBlackKeys
+                Return If(nextLevel = 1,
+                    "Hurls a rapid fan of silver Black Keys at the nearest enemy.",
+                    "Throws more blades per volley with higher speed and pierce.")
+            Case WeaponMedjed
+                Return If(nextLevel = 1,
+                    "Summons spooky orbiting Medjed-sama spirits around your Servant.",
+                    "Adds another orbiting Medjed spirit with faster rotation and impact.")
+            Case WeaponMiniTarasque
+                Return If(nextLevel = 1,
+                    "Emits a heavy arcane Tarasque shockwave around you periodically.",
+                    "Expands shockwave radius, damage, and reduces cooldown.")
+            Case WeaponSakeGourd
+                Return If(nextLevel = 1,
+                    "Unleashes demonic thunder arcs from Shinpen Kidokushu that chain targets.",
+                    "Chains to additional enemies with stronger lightning stun.")
+            Case WeaponFiveStones
+                Return If(nextLevel = 1,
+                    "Your Partner flings homing sling stones toward nearby threats.",
+                    "Launches extra homing stones with sharper tracking and damage.")
+            Case WeaponAgeOfBabylon
+                Return If(nextLevel = 1,
+                    "Opens golden Gate ripples firing rapid sword volleys at enemies.",
+                    "Fires more golden blades simultaneously with piercing power.")
             Case WeaponExcalibur
                 Return If(nextLevel = 1,
-                    "Sweeps a crescent golden blade arc toward nearby enemies.",
-                    "Increases Excalibur arc damage, size, and slash speed. Lv.5 adds a back slash.")
-            Case WeaponManaOrb
+                    "Sweeps a radiant golden Excalibur crescent toward nearby foes.",
+                    "Boosts Excalibur blade damage, arc size, and speed. Lv.5 adds back slash.")
+            Case WeaponGaeBolg
                 Return If(nextLevel = 1,
-                    "Summons rotating astral mana orbs around your Servant.",
-                    "Adds another orbiting orb and increases spin speed and damage.")
-            Case WeaponPartnerBarrage
+                    "Fires high-velocity crimson spears prioritizing Boss Servants.",
+                    "Increases lance penetration, velocity, and Boss-slaying damage.")
+            Case WeaponFireDragonFan
                 Return If(nextLevel = 1,
-                    "Your Partner Servant fires astral bolts at the nearest enemy.",
-                    "Fires faster and launches additional bolts per burst.")
-            Case WeaponCommandNova
-                Return If(nextLevel = 1,
-                    "Triggers a periodic Command Seal shockwave around you.",
-                    "Expands nova blast radius, damage, and cooldown speed.")
-            Case WeaponHomingSpear
-                Return If(nextLevel = 1,
-                    "Launches seeking spears that curve toward nearby enemies.",
-                    "Increases spear damage, firing rate, and extra projectiles.")
-            Case PassiveAttackCrest
-                Return "+18% Damage to all weapons and Noble Phantasms per level."
-            Case PassiveAgilityBoots
+                    "Waves a blazing Fire Dragon Fan launching wide-cone flame bursts.",
+                    "Widens flame fan burst count, knockback, and burn damage.")
+            Case PassiveBushidoManga
+                Return "+15% Damage to all weapons and Noble Phantasms per level."
+            Case PassiveAssassinMask
+                Return "+7% Crit Chance (1.75x) and -5% Weapon Cooldown per level."
+            Case PassiveTutangohan
+                Return "+18 Max HP immediately and +0.6 HP/sec regeneration per level."
+            Case PassiveSparrowBounty
+                Return "+16% Attack Area / Projectile Size per level."
+            Case PassiveGoldenOnigiri
                 Return "+10% Movement Speed per level."
-            Case PassiveHasteRune
-                Return "-10% Weapon Cooldown per level."
-            Case PassiveAreaTome
-                Return "+16% Attack Area / Radius per level."
-            Case PassiveQuartzMagnet
+            Case PassiveSpecialDango
                 Return "+38px EXP & Heal Orb Magnet Radius per level."
+            Case PassiveChalice
+                Return "+18% Noble Phantasm Gauge charge rate per level."
+            Case PassiveAltrium
+                Return "-10% Weapon Cooldown per level."
+            Case PassiveCheesecake
+                Return "+10% All Damage and +14% extra Boss Damage per level."
+            Case PassivePumpkinLantern
+                Return "+8% All Damage and +10% Attack Area per level."
             Case Else
                 Return "Restores +30 HP immediately and grants +500 Score."
         End Select
+    End Function
+
+    Public ReadOnly AllMissions As MissionSpec() = {
+        New MissionSpec() With {
+            .Id = "kills_100",
+            .ShortCode = "KIL",
+            .TitleEn = "Vanguard Exterminator",
+            .TitleId = "Pembasmi Garda Depan",
+            .DescEn = "Defeat 100 enemies in total.",
+            .DescId = "Kalahkan total 100 musuh.",
+            .StatKey = "kills",
+            .TargetValue = 100,
+            .RewardQP = 150,
+            .AccentColor = Color.FromArgb(255, 118, 108)
+        },
+        New MissionSpec() With {
+            .Id = "kills_500",
+            .ShortCode = "KIL",
+            .TitleEn = "Singularity Sweeper",
+            .TitleId = "Pembersih Singularitas",
+            .DescEn = "Defeat 500 enemies in total.",
+            .DescId = "Kalahkan total 500 musuh.",
+            .StatKey = "kills",
+            .TargetValue = 500,
+            .RewardQP = 350,
+            .AccentColor = Color.FromArgb(255, 96, 118)
+        },
+        New MissionSpec() With {
+            .Id = "kills_2000",
+            .ShortCode = "KIL",
+            .TitleEn = "Grand Order Slayer",
+            .TitleId = "Penumpas Grand Order",
+            .DescEn = "Defeat 2,000 enemies in total.",
+            .DescId = "Kalahkan total 2.000 musuh.",
+            .StatKey = "kills",
+            .TargetValue = 2000,
+            .RewardQP = 800,
+            .AccentColor = Color.FromArgb(245, 76, 128)
+        },
+        New MissionSpec() With {
+            .Id = "boss_1",
+            .ShortCode = "BOS",
+            .TitleEn = "First Anomaly Down",
+            .TitleId = "Anomali Pertama Tumbang",
+            .DescEn = "Defeat 1 Boss Servant.",
+            .DescId = "Kalahkan 1 Boss Servant.",
+            .StatKey = "bosses",
+            .TargetValue = 1,
+            .RewardQP = 200,
+            .AccentColor = Color.FromArgb(255, 186, 72)
+        },
+        New MissionSpec() With {
+            .Id = "boss_5",
+            .ShortCode = "BOS",
+            .TitleEn = "Calamity Hunter",
+            .TitleId = "Pemburu Bencana",
+            .DescEn = "Defeat 5 Boss Servants in total.",
+            .DescId = "Kalahkan total 5 Boss Servant.",
+            .StatKey = "bosses",
+            .TargetValue = 5,
+            .RewardQP = 500,
+            .AccentColor = Color.FromArgb(255, 148, 62)
+        },
+        New MissionSpec() With {
+            .Id = "np_5",
+            .ShortCode = "NP",
+            .TitleEn = "True Name Release",
+            .TitleId = "Pelepasan Nama Sejati",
+            .DescEn = "Unleash Noble Phantasm 5 times.",
+            .DescId = "Aktifkan Noble Phantasm 5 kali.",
+            .StatKey = "np",
+            .TargetValue = 5,
+            .RewardQP = 250,
+            .AccentColor = Color.FromArgb(110, 212, 255)
+        },
+        New MissionSpec() With {
+            .Id = "evo_3",
+            .ShortCode = "EVO",
+            .TitleEn = "Noble Evolution",
+            .TitleId = "Evolusi Noble Phantasm",
+            .DescEn = "Unlock 3 Weapon Evolutions in total.",
+            .DescId = "Buka total 3 Evolusi Senjata.",
+            .StatKey = "evos",
+            .TargetValue = 3,
+            .RewardQP = 400,
+            .AccentColor = Color.FromArgb(255, 218, 86)
+        },
+        New MissionSpec() With {
+            .Id = "chest_5",
+            .ShortCode = "CHS",
+            .TitleEn = "Chaldea Treasure Seeker",
+            .TitleId = "Pencari Harta Chaldea",
+            .DescEn = "Open 5 Treasure Chests in total.",
+            .DescId = "Buka total 5 Peti Harta Karun.",
+            .StatKey = "chests",
+            .TargetValue = 5,
+            .RewardQP = 300,
+            .AccentColor = Color.FromArgb(245, 195, 72)
+        },
+        New MissionSpec() With {
+            .Id = "level_3",
+            .ShortCode = "CLR",
+            .TitleEn = "Singularity Conqueror",
+            .TitleId = "Penakluk Singularitas",
+            .DescEn = "Clear Level 3 in Level Mode.",
+            .DescId = "Selesaikan Level 3 di Mode Level.",
+            .StatKey = "level",
+            .TargetValue = 3,
+            .RewardQP = 600,
+            .AccentColor = Color.FromArgb(96, 232, 152)
+        },
+        New MissionSpec() With {
+            .Id = "endless_180",
+            .ShortCode = "END",
+            .TitleEn = "Endless Sentinel",
+            .TitleId = "Penjaga Tak Terbatas",
+            .DescEn = "Survive 03:00 in Endless Mode.",
+            .DescId = "Bertahan 03:00 di Mode Tak Terbatas.",
+            .StatKey = "endless",
+            .TargetValue = 180,
+            .RewardQP = 500,
+            .AccentColor = Color.FromArgb(128, 224, 255)
+        },
+        New MissionSpec() With {
+            .Id = "codex_15",
+            .ShortCode = "CDX",
+            .TitleEn = "Spirit Origin Archivist",
+            .TitleId = "Arsiparis Spirit Origin",
+            .DescEn = "Discover 15 unique Spirit Origins.",
+            .DescId = "Temukan 15 Spirit Origin unik.",
+            .StatKey = "codex",
+            .TargetValue = 15,
+            .RewardQP = 450,
+            .AccentColor = Color.FromArgb(195, 142, 255)
+        },
+        New MissionSpec() With {
+            .Id = "codex_40",
+            .ShortCode = "CDX",
+            .TitleEn = "Grand Saint Graph",
+            .TitleId = "Grand Saint Graph",
+            .DescEn = "Discover 40 unique Spirit Origins.",
+            .DescId = "Temukan 40 Spirit Origin unik.",
+            .StatKey = "codex",
+            .TargetValue = 40,
+            .RewardQP = 900,
+            .AccentColor = Color.FromArgb(230, 158, 255)
+        }
+    }
+
+    Public Function GetMissionTitle(spec As MissionSpec, isIndonesian As Boolean) As String
+        If spec Is Nothing Then
+            Return String.Empty
+        End If
+        Return If(isIndonesian, spec.TitleId, spec.TitleEn)
+    End Function
+
+    Public Function GetMissionDesc(spec As MissionSpec, isIndonesian As Boolean) As String
+        If spec Is Nothing Then
+            Return String.Empty
+        End If
+        Return If(isIndonesian, spec.DescId, spec.DescEn)
     End Function
 End Module
 
@@ -617,6 +1337,7 @@ Public Class PlayerEntity
     End Property
     Public Property NpCutInTimer As Single = 0.0F
     Public Property NpCutInMax As Single = 1.15F
+    Public Property FrenzyTimer As Single = 0.0F
     Public Property NpTitle As String = "EXCALIBUR: FINAL JOURNEY"
 
     Public ReadOnly Property Weapons As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
@@ -673,8 +1394,17 @@ Public Class EnemyEntity
     Public Property BossBlastRadius As Single = 120.0F
     Public Property BossDashDirX As Single = 0.0F
     Public Property BossDashDirY As Single = 0.0F
+    Public Property BossAttackType As BossAttackKind = BossAttackKind.Blast
+    Public Property BossStageId As String = "chaldea"
     Public Property FreezeTimer As Single = 0.0F
     Public Property AttackCooldown As Single = 2.4F
+    Public Property StrafeDir As Single = 1.0F
+    Public Property StrafePhase As Single = 0.0F
+    Public Property ActionState As Integer = 0
+    Public Property ActionTimer As Single = 0.0F
+    Public Property ActionDirX As Single = 0.0F
+    Public Property ActionDirY As Single = 0.0F
+    Public Property ShotPatternCounter As Integer = 0
 End Class
 
 Public Class ProjectileEntity
@@ -696,6 +1426,13 @@ Public Class ProjectileEntity
     Public Property KnockbackForce As Single = 90.0F
     Public Property ColorPrimary As Color = Color.Gold
     Public Property ColorSecondary As Color = Color.White
+    Public Property SpinAngle As Single = 0.0F
+    Public Property ReturnPhase As Boolean = False
+    Public Property IsEvolvedProjectile As Boolean = False
+    Public Property SourceKey As String = String.Empty
+    Public Property VisualTag As String = String.Empty
+    Public Property ExplodeOnHit As Boolean = False
+    Public Property ExplosionRadius As Single = 0.0F
     Public ReadOnly Property HitEnemyIds As New HashSet(Of Integer)()
 End Class
 
@@ -791,6 +1528,7 @@ Public Class EscapePortalEntity
 End Class
 
 Public Class ChestRewardItem
+    Public Property ItemKey As String = String.Empty
     Public Property Title As String = String.Empty
     Public Property Category As String = String.Empty
     Public Property DetailText As String = String.Empty
@@ -821,4 +1559,24 @@ Public Class DestructibleObjectEntity
     Public Property MaxHP As Integer = 36
     Public Property HitFlashTimer As Single = 0.0F
     Public Property PulsePhase As Single = 0.0F
+End Class
+
+Public Class ArenaHazardEntity
+    Public Property Kind As ArenaHazardKind
+    Public Property X As Single
+    Public Property Y As Single
+    Public Property Radius As Single = 92.0F
+    Public Property TelegraphTimer As Single = 1.1F
+    Public Property MaxTelegraph As Single = 1.1F
+    Public Property ActiveTimer As Single = 4.5F
+    Public Property MaxActive As Single = 4.5F
+    Public Property TickTimer As Single = 0.0F
+    Public Property Damage As Integer = 10
+    Public Property HasTriggeredBurst As Boolean = False
+    Public Property AnimPhase As Single = 0.0F
+    Public ReadOnly Property IsActive As Boolean
+        Get
+            Return TelegraphTimer <= 0.0F
+        End Get
+    End Property
 End Class

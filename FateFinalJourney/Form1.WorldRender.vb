@@ -166,6 +166,10 @@ Partial Public Class Form1
             Case GameState.Victory
                 DrawVictoryOverlay(g)
         End Select
+
+        If _showRecipeModal AndAlso (_gameState = GameState.Paused OrElse _gameState = GameState.LevelUp) Then
+            DrawEvolutionRecipeModal(g)
+        End If
     End Sub
 
     Private Sub EnsureStageTileCache()

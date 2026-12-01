@@ -189,6 +189,10 @@ Public Class Form1
     Private _shuffleButtonRect As RectangleF = RectangleF.Empty
     Private _skipButtonRect As RectangleF = RectangleF.Empty
     Private _chestCloseButtonRect As RectangleF = RectangleF.Empty
+    Private _showRecipeModal As Boolean = False
+    Private _recipeButtonRect As RectangleF = RectangleF.Empty
+    Private _recipePanelRect As RectangleF = RectangleF.Empty
+    Private _recipeCloseRect As RectangleF = RectangleF.Empty
     Private _missionsTabIndex As Integer = 0
     Private _missionsScrollOffset As Single = 0.0F
     Private _missionsScrollTarget As Single = 0.0F
@@ -482,6 +486,7 @@ Public Class Form1
         _selectedChestRewardIndex = 0
         _shuffleRemaining = 5
         _skipRemaining = 5
+        _showRecipeModal = False
 
         _upgradeOverlayTitle = "LEVEL UP!"
         _upgradeOverlaySubtitle = "Choose an upgrade (Click a card or press 1, 2, 3)"
@@ -559,6 +564,14 @@ Public Class Form1
         End If
         If e.KeyCode = Keys.L AndAlso _gameState <> GameState.Playing Then
             ToggleLanguage()
+            MyBase.OnKeyDown(e)
+            Return
+        End If
+        If _showRecipeModal AndAlso (_gameState = GameState.Paused OrElse _gameState = GameState.LevelUp) Then
+            If e.KeyCode = Keys.Tab OrElse e.KeyCode = Keys.Escape OrElse e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Space Then
+                _showRecipeModal = False
+                SoundManager.PlayUiClick()
+            End If
             MyBase.OnKeyDown(e)
             Return
         End If
@@ -766,17 +779,26 @@ Public Class Form1
                 End If
 
             Case GameState.Paused
-                If e.KeyCode = Keys.P OrElse e.KeyCode = Keys.Escape Then
+                If e.KeyCode = Keys.Tab Then
+                    _showRecipeModal = True
+                    SoundManager.PlayUiClick()
+                ElseIf e.KeyCode = Keys.P OrElse e.KeyCode = Keys.Escape Then
+                    _showRecipeModal = False
                     _gameState = GameState.Playing
                 ElseIf e.KeyCode = Keys.R Then
+                    _showRecipeModal = False
                     StartNewGame()
                 ElseIf e.KeyCode = Keys.M Then
+                    _showRecipeModal = False
                     ScoreManager.SaveHighScore(_highScore)
                     _gameState = GameState.MainMenu
                 End If
 
             Case GameState.LevelUp
-                If e.KeyCode = Keys.S AndAlso _shuffleRemaining > 0 Then
+                If e.KeyCode = Keys.Tab Then
+                    _showRecipeModal = True
+                    SoundManager.PlayUiClick()
+                ElseIf e.KeyCode = Keys.S AndAlso _shuffleRemaining > 0 Then
                     _shuffleRemaining -= 1
                     BuildUpgradeOptions()
                     SoundManager.PlayUiClick()
@@ -874,6 +896,14 @@ Public Class Form1
             If _langButtonRect.Contains(clickPt) Then
                 ToggleLanguage()
                 SoundManager.PlayUiClick()
+                MyBase.OnMouseDown(e)
+                Return
+            End If
+            If _showRecipeModal AndAlso (_gameState = GameState.Paused OrElse _gameState = GameState.LevelUp) Then
+                If _recipeCloseRect.Contains(clickPt) OrElse Not _recipePanelRect.Contains(clickPt) Then
+                    _showRecipeModal = False
+                    SoundManager.PlayUiClick()
+                End If
                 MyBase.OnMouseDown(e)
                 Return
             End If
@@ -1116,7 +1146,10 @@ Public Class Form1
                     End If
 
                 Case GameState.LevelUp
-                    If _shuffleRemaining > 0 AndAlso _shuffleButtonRect.Contains(clickPt) Then
+                    If Not _recipeButtonRect.IsEmpty AndAlso _recipeButtonRect.Contains(clickPt) Then
+                        _showRecipeModal = True
+                        SoundManager.PlayUiClick()
+                    ElseIf _shuffleRemaining > 0 AndAlso _shuffleButtonRect.Contains(clickPt) Then
                         _shuffleRemaining -= 1
                         BuildUpgradeOptions()
                         SoundManager.PlayUiClick()
@@ -1144,11 +1177,17 @@ Public Class Form1
                     End If
 
                 Case GameState.Paused
-                    If _pauseResumeRect.Contains(clickPt) Then
+                    If Not _recipeButtonRect.IsEmpty AndAlso _recipeButtonRect.Contains(clickPt) Then
+                        _showRecipeModal = True
+                        SoundManager.PlayUiClick()
+                    ElseIf _pauseResumeRect.Contains(clickPt) Then
+                        _showRecipeModal = False
                         _gameState = GameState.Playing
                     ElseIf _pauseRestartRect.Contains(clickPt) Then
+                        _showRecipeModal = False
                         StartNewGame()
                     ElseIf _pauseMenuRect.Contains(clickPt) Then
+                        _showRecipeModal = False
                         ScoreManager.SaveHighScore(_highScore)
                         _gameState = GameState.MainMenu
                     End If
@@ -1173,6 +1212,11 @@ Public Class Form1
     Protected Overrides Sub OnDeactivate(e As EventArgs)
         _pressedKeys.Clear()
         _dashRequested = False
+        _draggingSlider = 0
+        If _gameState = GameState.Playing Then
+            _showRecipeModal = False
+            _gameState = GameState.Paused
+        End If
         MyBase.OnDeactivate(e)
     End Sub
 

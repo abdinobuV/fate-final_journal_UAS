@@ -701,11 +701,13 @@ Partial Public Class Form1
 
             g.DrawString(_upgradeOverlayTitle, titleFont, whiteBrush, New RectangleF(panelX, panelY + 12.0F, panelW, 34.0F), centerFmt)
 
-            ' Shuffle [S] & Skip [X] glossy silver-white pill buttons
-            _shuffleButtonRect = New RectangleF(panelX + 54.0F, panelY + 52.0F, 186.0F, 30.0F)
-            _skipButtonRect = New RectangleF(panelRect.Right - 240.0F, panelY + 52.0F, 186.0F, 30.0F)
+            ' Shuffle [S], Skip [X], & Recipes [TAB] glossy silver-white pill buttons
+            _shuffleButtonRect = New RectangleF(panelX + 22.0F, panelY + 52.0F, 154.0F, 30.0F)
+            _skipButtonRect = New RectangleF(panelX + 186.0F, panelY + 52.0F, 146.0F, 30.0F)
+            _recipeButtonRect = New RectangleF(panelX + 342.0F, panelY + 52.0F, 160.0F, 30.0F)
             DrawBeveledSilverButton(g, _shuffleButtonRect, String.Format(CultureInfo.InvariantCulture, "SHUFFLE [S] ({0})", _shuffleRemaining), _shuffleRemaining > 0, pillFont, centerFmt)
             DrawBeveledSilverButton(g, _skipButtonRect, String.Format(CultureInfo.InvariantCulture, "SKIP [X] ({0})", _skipRemaining), _skipRemaining > 0, pillFont, centerFmt)
+            DrawBeveledSilverButton(g, _recipeButtonRect, L("RECIPES [TAB]", "RESEP [TAB]"), True, pillFont, centerFmt)
 
             g.DrawString(_upgradeOverlaySubtitle, subFont, cyanBrush, New RectangleF(panelX, panelY + 92.0F, panelW, 20.0F), centerFmt)
 
@@ -3097,10 +3099,11 @@ Partial Public Class Form1
         Dim w As Single = CSng(ClientSize.Width)
         Dim h As Single = CSng(ClientSize.Height)
 
-        Dim boxRect As New RectangleF(w * 0.5F - 195.0F, h * 0.5F - 172.0F, 390.0F, 344.0F)
-        _pauseResumeRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 164.0F, 250.0F, 44.0F)
-        _pauseRestartRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 218.0F, 250.0F, 44.0F)
-        _pauseMenuRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 272.0F, 250.0F, 44.0F)
+        Dim boxRect As New RectangleF(w * 0.5F - 195.0F, h * 0.5F - 199.0F, 390.0F, 398.0F)
+        _recipeButtonRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 162.0F, 250.0F, 42.0F)
+        _pauseResumeRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 214.0F, 250.0F, 42.0F)
+        _pauseRestartRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 266.0F, 250.0F, 42.0F)
+        _pauseMenuRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 318.0F, 250.0F, 42.0F)
 
         Using dimBrush As New SolidBrush(Color.FromArgb(185, 8, 10, 18)),
               panelBrush As New SolidBrush(Color.FromArgb(238, 20, 26, 42)),
@@ -3109,7 +3112,7 @@ Partial Public Class Form1
               borderPen As New Pen(Color.FromArgb(220, 208, 172, 92), 2.0F),
               titleFont As New Font("Segoe UI", 22.0F, FontStyle.Bold),
               lblFont As New Font("Segoe UI", 8.8F, FontStyle.Bold),
-              btnFont As New Font("Segoe UI", 10.6F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 10.4F, FontStyle.Bold),
               whiteBrush As New SolidBrush(Color.White),
               cyanBrush As New SolidBrush(Color.FromArgb(128, 224, 255)),
               centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
@@ -3132,11 +3135,152 @@ Partial Public Class Form1
             DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), lblFont)
             DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), lblFont)
 
+            DrawInteractiveButton(g, _recipeButtonRect, L("RECIPES  [TAB]", "RESEP EVOLUSI  [TAB]"), Color.FromArgb(172, 124, 28), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseResumeRect, L("RESUME  [P / ESC]", "LANJUT  [P / ESC]"), Color.FromArgb(52, 130, 215), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseRestartRect, L("RESTART  [R]", "MAIN LAGI  [R]"), Color.FromArgb(165, 65, 82), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseMenuRect, L("MAIN MENU  [M]", "MENU UTAMA  [M]"), Color.FromArgb(72, 82, 112), btnFont, centerFmt)
             DrawMuteButton(g, New RectangleF(boxRect.Right - 98.0F, boxRect.Y + 12.0F, 38.0F, 34.0F))
             DrawLanguageButton(g, New RectangleF(boxRect.Right - 54.0F, boxRect.Y + 12.0F, 42.0F, 34.0F))
+        End Using
+    End Sub
+
+    Private Sub DrawEvolutionRecipeModal(g As Graphics)
+        Dim w As Single = CSng(ClientSize.Width)
+        Dim h As Single = CSng(ClientSize.Height)
+
+        Dim panelW As Single = Math.Min(920.0F, w - 40.0F)
+        Dim panelH As Single = Math.Min(568.0F, h - 46.0F)
+        Dim panelX As Single = (w - panelW) * 0.5F
+        Dim panelY As Single = (h - panelH) * 0.5F
+        _recipePanelRect = New RectangleF(panelX, panelY, panelW, panelH)
+
+        Using dimBrush As New SolidBrush(Color.FromArgb(196, 5, 8, 16)),
+              panelGrad As New LinearGradientBrush(_recipePanelRect, Color.FromArgb(248, 16, 28, 56), Color.FromArgb(248, 10, 18, 36), LinearGradientMode.Vertical),
+              borderPen As New Pen(Color.FromArgb(245, 232, 192, 74), 2.4F),
+              titleFont As New Font("Segoe UI", 16.0F, FontStyle.Bold),
+              subFont As New Font("Segoe UI", 8.8F, FontStyle.Regular),
+              evoNameFont As New Font("Segoe UI", 9.6F, FontStyle.Bold),
+              ingFont As New Font("Segoe UI", 7.8F, FontStyle.Regular),
+              tinyFont As New Font("Segoe UI", 7.2F, FontStyle.Bold),
+              symFont As New Font("Segoe UI", 12.0F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 9.6F, FontStyle.Bold),
+              goldBrush As New SolidBrush(Color.FromArgb(255, 222, 88)),
+              cyanBrush As New SolidBrush(Color.FromArgb(135, 228, 255)),
+              greenBrush As New SolidBrush(Color.FromArgb(115, 244, 162)),
+              whiteBrush As New SolidBrush(Color.FromArgb(242, 246, 255)),
+              mutedBrush As New SolidBrush(Color.FromArgb(165, 182, 208)),
+              slotBgBrush As New SolidBrush(Color.FromArgb(236, 18, 26, 44)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              leftFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center}
+
+            g.FillRectangle(dimBrush, ClientRectangle)
+            g.FillRectangle(panelGrad, _recipePanelRect)
+            g.DrawRectangle(borderPen, _recipePanelRect.X, _recipePanelRect.Y, _recipePanelRect.Width, _recipePanelRect.Height)
+
+            g.DrawString(L("NOBLE PHANTASM EVOLUTION RECIPES", "RESEP EVOLUSI NOBLE PHANTASM"), titleFont, goldBrush, New RectangleF(panelX + 20.0F, panelY + 12.0F, panelW - 40.0F, 30.0F), centerFmt)
+            g.DrawString(L("Max a Weapon (Lv.5) + own its paired Passive (Lv.1+) to unlock the Synthesis Evolution via Level-Up or Boss Chest.",
+                           "Maksimalkan Senjata (Lv.5) + miliki Pasif pasangannya (Lv.1+) untuk membuka Evolusi lewat Level-Up atau Boss Chest."),
+                         subFont, cyanBrush, New RectangleF(panelX + 20.0F, panelY + 42.0F, panelW - 40.0F, 20.0F), centerFmt)
+
+            Dim recipes As EvolutionRecipe() = GameKeys.AllEvolutions
+            Dim cols As Integer = 2
+            Dim rows As Integer = (recipes.Length + 1) \ 2
+            Dim gridX As Single = panelX + 18.0F
+            Dim gridY As Single = panelY + 70.0F
+            Dim gridW As Single = panelW - 36.0F
+            Dim gridH As Single = panelH - 128.0F
+            Dim colGap As Single = 12.0F
+            Dim rowGap As Single = 8.0F
+            Dim cellW As Single = (gridW - colGap) / CSng(cols)
+            Dim cellH As Single = (gridH - rowGap * CSng(Math.Max(0, rows - 1))) / CSng(Math.Max(1, rows))
+
+            For idx As Integer = 0 To recipes.Length - 1
+                Dim rec As EvolutionRecipe = recipes(idx)
+                Dim colIdx As Integer = idx Mod cols
+                Dim rowIdx As Integer = idx \ cols
+                Dim cx As Single = gridX + CSng(colIdx) * (cellW + colGap)
+                Dim cy As Single = gridY + CSng(rowIdx) * (cellH + rowGap)
+                Dim cellRect As New RectangleF(cx, cy, cellW, cellH)
+
+                Dim wLv As Integer = GetWeaponLevel(rec.WeaponKey)
+                Dim pLv As Integer = GetPassiveLevel(rec.PassiveKey)
+                Dim isEvolved As Boolean = _player IsNot Nothing AndAlso _player.Evolutions.Contains(rec.EvolutionKey)
+                Dim isReady As Boolean = (Not isEvolved) AndAlso (wLv >= MaxItemLevel AndAlso pLv >= 1)
+                Dim hasAny As Boolean = (wLv > 0 OrElse pLv > 0)
+
+                Dim cellBgCol As Color = If(isEvolved, Color.FromArgb(232, 46, 38, 18), If(isReady, Color.FromArgb(232, 18, 52, 42), If(hasAny, Color.FromArgb(228, 22, 34, 62), Color.FromArgb(215, 14, 20, 36))))
+                Dim cellBorderCol As Color = If(isEvolved, Color.FromArgb(255, 226, 92), If(isReady, Color.FromArgb(108, 244, 162), If(hasAny, Color.FromArgb(125, 178, 232), Color.FromArgb(95, 110, 142))))
+
+                Using cBg As New SolidBrush(cellBgCol),
+                      cPen As New Pen(cellBorderCol, If(isEvolved OrElse isReady, 1.8F, 1.1F))
+                    g.FillRectangle(cBg, cellRect)
+                    g.DrawRectangle(cPen, cellRect.X, cellRect.Y, cellRect.Width, cellRect.Height)
+                End Using
+
+                Dim iconY As Single = cy + (cellH - 38.0F) * 0.5F
+                Dim wRect As New RectangleF(cx + 8.0F, iconY, 38.0F, 38.0F)
+                Dim pRect As New RectangleF(wRect.Right + 16.0F, iconY, 38.0F, 38.0F)
+                Dim eRect As New RectangleF(pRect.Right + 18.0F, iconY - 1.0F, 40.0F, 40.0F)
+
+                Using wPen As New Pen(If(isEvolved OrElse wLv >= MaxItemLevel, Color.FromArgb(255, 220, 88), If(wLv > 0, Color.FromArgb(105, 240, 158), Color.FromArgb(120, 138, 172))), If(wLv > 0 OrElse isEvolved, 1.7F, 1.0F)),
+                      pPen As New Pen(If(isEvolved OrElse pLv > 0, Color.FromArgb(105, 240, 158), Color.FromArgb(120, 138, 172)), If(pLv > 0 OrElse isEvolved, 1.7F, 1.0F)),
+                      ePen As New Pen(If(isEvolved, Color.FromArgb(255, 224, 92), rec.AccentColor), If(isEvolved, 2.0F, 1.4F))
+                    g.FillRectangle(slotBgBrush, wRect)
+                    DrawItemIcon(g, rec.WeaponKey, wRect, GameKeys.GetItemShortCode(rec.WeaponKey), tinyFont, centerFmt, False)
+                    g.DrawRectangle(wPen, wRect.X, wRect.Y, wRect.Width, wRect.Height)
+
+                    g.DrawString("+", symFont, mutedBrush, New RectangleF(wRect.Right, iconY, 16.0F, 38.0F), centerFmt)
+
+                    g.FillRectangle(slotBgBrush, pRect)
+                    DrawItemIcon(g, rec.PassiveKey, pRect, GameKeys.GetItemShortCode(rec.PassiveKey), tinyFont, centerFmt, False)
+                    g.DrawRectangle(pPen, pRect.X, pRect.Y, pRect.Width, pRect.Height)
+
+                    g.DrawString("→", symFont, If(isEvolved OrElse isReady, goldBrush, mutedBrush), New RectangleF(pRect.Right, iconY, 18.0F, 38.0F), centerFmt)
+
+                    g.FillRectangle(slotBgBrush, eRect)
+                    DrawItemIcon(g, rec.EvolutionKey, eRect, rec.ShortCode, tinyFont, centerFmt, True)
+                    g.DrawRectangle(ePen, eRect.X, eRect.Y, eRect.Width, eRect.Height)
+                End Using
+
+                ' Live level badges on Weapon & Passive slots
+                If isEvolved OrElse wLv > 0 Then
+                    Dim wTag As String = If(isEvolved OrElse wLv >= MaxItemLevel, "MAX", String.Format(CultureInfo.InvariantCulture, "Lv{0}", wLv))
+                    Using bBg As New SolidBrush(Color.FromArgb(220, 14, 20, 34))
+                        Dim bRect As New RectangleF(wRect.X, wRect.Bottom - 12.0F, wRect.Width, 12.0F)
+                        g.FillRectangle(bBg, bRect)
+                        g.DrawString(wTag, tinyFont, If(isEvolved OrElse wLv >= MaxItemLevel, goldBrush, greenBrush), bRect, centerFmt)
+                    End Using
+                End If
+                If pLv > 0 Then
+                    Dim pTag As String = String.Format(CultureInfo.InvariantCulture, "Lv{0}", pLv)
+                    Using bBg As New SolidBrush(Color.FromArgb(220, 14, 20, 34))
+                        Dim bRect As New RectangleF(pRect.X, pRect.Bottom - 12.0F, pRect.Width, 12.0F)
+                        g.FillRectangle(bBg, bRect)
+                        g.DrawString(pTag, tinyFont, greenBrush, bRect, centerFmt)
+                    End Using
+                End If
+
+                ' Right-side Evolution title, pair names & status badge
+                Dim txtX As Single = eRect.Right + 10.0F
+                Dim txtW As Single = cellRect.Right - txtX - 8.0F
+                Dim statusText As String = If(isEvolved, L("★ EVOLVED", "★ EVOLUSI"), If(isReady, L("READY!", "SIAP!"), If(hasAny, String.Format(CultureInfo.InvariantCulture, "{0}/2", If(wLv > 0, 1, 0) + If(pLv > 0, 1, 0)), "")))
+                Dim statusW As Single = If(String.IsNullOrEmpty(statusText), 0.0F, 68.0F)
+
+                g.DrawString(TruncateLabel(rec.EvolutionKey, 24), evoNameFont, If(isEvolved, goldBrush, whiteBrush), New RectangleF(txtX, cy + 8.0F, txtW - statusW, 20.0F), leftFmt)
+                If statusW > 0.0F Then
+                    Dim stRect As New RectangleF(cellRect.Right - statusW - 6.0F, cy + 8.0F, statusW, 18.0F)
+                    Using stBg As New SolidBrush(If(isEvolved, Color.FromArgb(220, 152, 102, 18), If(isReady, Color.FromArgb(220, 26, 118, 72), Color.FromArgb(210, 28, 56, 98))))
+                        g.FillRectangle(stBg, stRect)
+                        g.DrawString(statusText, tinyFont, If(isEvolved OrElse isReady, whiteBrush, cyanBrush), stRect, centerFmt)
+                    End Using
+                End If
+
+                Dim pairLine As String = TruncateLabel(rec.WeaponKey, 20) & " + " & TruncateLabel(rec.PassiveKey, 20)
+                g.DrawString(pairLine, ingFont, If(hasAny OrElse isEvolved, cyanBrush, mutedBrush), New RectangleF(txtX, cy + 31.0F, txtW, cellH - 36.0F), leftFmt)
+            Next
+
+            _recipeCloseRect = New RectangleF(w * 0.5F - 115.0F, _recipePanelRect.Bottom - 46.0F, 230.0F, 34.0F)
+            DrawInteractiveButton(g, _recipeCloseRect, L("CLOSE  [TAB / ESC]", "TUTUP  [TAB / ESC]"), Color.FromArgb(52, 108, 185), btnFont, centerFmt)
         End Using
     End Sub
 

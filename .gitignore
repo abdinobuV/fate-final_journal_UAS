@@ -22,7 +22,9 @@ x86/
 *.ogg
 *.OGG
 
-# Local runtime data, publish outputs, reports & OS files
+# Local runtime data, dev docs, publish outputs, reports & OS files
+HANDOFF_PLAN.md
+IMPROVEMENT_SUGGESTIONS.md
 highscore.txt
 highscore.txt.bak
 *.bak

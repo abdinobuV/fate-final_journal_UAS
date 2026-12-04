@@ -91,3 +91,4 @@ dotnet publish FateFinalJourney\FateFinalJourney.vbproj -c Release -r win-x64 --
 
 - **Karakter & Konsep Visual**: Terinspirasi dari mini-game April Fools **Fate/Final Journey** (*Fate/Grand Order*, © TYPE-MOON / FGO PROJECT, ilustrasi gaya Riyo) — digunakan semata-mata untuk keperluan edukasi / tugas akademik non-komersial.
 - **Audio BGM**: Musik berlisensi **CC0 / Public Domain** dari OpenGameArt (detail sumber tercatat di `FateFinalJourney/Assets/Audio/README_AUDIO.txt`), dipadukan dengan efek suara prosedural yang disintesis secara runtime melalui `NAudio`.
+

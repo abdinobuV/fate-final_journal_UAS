@@ -133,6 +133,16 @@ Partial Public Class Form1
                 g.DrawRectangle(clsBorder, clsRect.X, clsRect.Y, clsRect.Width, clsRect.Height)
                 g.DrawString(pairSpec.ClassName.ToUpperInvariant(), gutsFont, clsBrush, clsRect, centerFmt)
             End Using
+
+            Dim aimRect As New RectangleF(w - 166.0F, 194.0F, 154.0F, 17.0F)
+            Using aimBg As New SolidBrush(Color.FromArgb(210, 14, 20, 34)),
+                  aimPen As New Pen(If(_useCursorAim, Color.FromArgb(235, 255, 214, 78), Color.FromArgb(145, 95, 185, 245)), 1.2F),
+                  aimBrush As New SolidBrush(If(_useCursorAim, Color.FromArgb(255, 224, 92), Color.FromArgb(135, 228, 255)))
+                g.FillRectangle(aimBg, aimRect)
+                g.DrawRectangle(aimPen, aimRect.X, aimRect.Y, aimRect.Width, aimRect.Height)
+                Dim aimTxt As String = If(_useCursorAim, L("[F] AIM: CURSOR", "[F] BIDIK: KURSOR"), L("[F] AIM: AUTO", "[F] BIDIK: OTOMATIS"))
+                g.DrawString(aimTxt, gutsFont, aimBrush, aimRect, centerFmt)
+            End Using
         End Using
 
         ' Boss Warning Banner & Floating Notification Banners
@@ -239,7 +249,7 @@ Partial Public Class Form1
                 Dim hzName As String = GameKeys.GetStageHazardName(st.Id, IsIndonesian())
                 Dim modeInfo As String = If(_playMode = PlayMode.EndlessMode,
                     String.Format(CultureInfo.InvariantCulture, "{0}  •  {1} ({2})", L("ENDLESS MODE", "MODE TAK TERBATAS"), st.Name, hzName),
-                    String.Format(CultureInfo.InvariantCulture, "LEVEL {0}  •  {1} ({2})", _selectedGameLevel, st.Name, hzName))
+                    String.Format(CultureInfo.InvariantCulture, "REC. LV.{0}  •  {1} ({2})", _selectedGameLevel, st.Name, hzName))
                 g.DrawString(modeInfo, subFont, cyanBrush, New RectangleF(0.0F, ribbonY + ribbonH * 0.64F, w, ribbonH * 0.32F), centerFmt)
             End If
         End Using
@@ -377,13 +387,18 @@ Partial Public Class Form1
         Dim padBottom As Single = 26.0F
 
         For Each enemy As EnemyEntity In _enemies
-            If enemy.Kind <> EnemyKind.Boss Then
+            If enemy.Kind <> EnemyKind.Boss AndAlso enemy.Kind <> EnemyKind.FouRunner Then
                 Continue For
             End If
             If enemy.X >= leftBound AndAlso enemy.X <= rightBound AndAlso enemy.Y >= topBound AndAlso enemy.Y <= bottomBound Then
                 Continue For
             End If
-            DrawEdgeArrow(g, enemy.X - _cameraX, enemy.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, Color.FromArgb(245, 58, 72), Color.FromArgb(255, 215, 78), True)
+            Dim isFou As Boolean = (enemy.Kind = EnemyKind.FouRunner)
+            Dim distWorld As Single = MathF.Sqrt((enemy.X - _player.X) * (enemy.X - _player.X) + (enemy.Y - _player.Y) * (enemy.Y - _player.Y))
+            DrawEdgeArrow(g, enemy.X - _cameraX, enemy.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom,
+                If(isFou, Color.FromArgb(255, 218, 72), Color.FromArgb(245, 58, 72)),
+                If(isFou, Color.White, Color.FromArgb(255, 215, 78)),
+                True, If(isFou, "FOU", "BOSS"), distWorld)
         Next
 
         For Each orb As ExpOrbEntity In _expOrbs
@@ -393,12 +408,14 @@ Partial Public Class Form1
             If orb.X >= leftBound AndAlso orb.X <= rightBound AndAlso orb.Y >= topBound AndAlso orb.Y <= bottomBound Then
                 Continue For
             End If
-            DrawEdgeArrow(g, orb.X - _cameraX, orb.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, Color.FromArgb(72, 228, 132), Color.White, False)
+            Dim distWorld As Single = MathF.Sqrt((orb.X - _player.X) * (orb.X - _player.X) + (orb.Y - _player.Y) * (orb.Y - _player.Y))
+            DrawEdgeArrow(g, orb.X - _cameraX, orb.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, Color.FromArgb(72, 228, 132), Color.White, False, "APPLE", distWorld)
         Next
 
         If _escapePortal.IsActive Then
             If _escapePortal.X < leftBound OrElse _escapePortal.X > rightBound OrElse _escapePortal.Y < topBound OrElse _escapePortal.Y > bottomBound Then
-                DrawEdgeArrow(g, _escapePortal.X - _cameraX, _escapePortal.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, Color.FromArgb(72, 238, 255), Color.White, True)
+                Dim distWorld As Single = MathF.Sqrt((_escapePortal.X - _player.X) * (_escapePortal.X - _player.X) + (_escapePortal.Y - _player.Y) * (_escapePortal.Y - _player.Y))
+                DrawEdgeArrow(g, _escapePortal.X - _cameraX, _escapePortal.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, Color.FromArgb(72, 238, 255), Color.White, True, "PORTAL", distWorld)
             End If
         End If
 
@@ -408,11 +425,12 @@ Partial Public Class Form1
             End If
             Dim isChest As Boolean = (item.Kind = PickupKind.BossChest OrElse item.Kind = PickupKind.MiniChest)
             Dim arrowCol As Color = If(isChest, Color.FromArgb(255, 185, 58), Color.FromArgb(72, 205, 255))
-            DrawEdgeArrow(g, item.X - _cameraX, item.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, arrowCol, Color.White, isChest)
+            Dim distWorld As Single = MathF.Sqrt((item.X - _player.X) * (item.X - _player.X) + (item.Y - _player.Y) * (item.Y - _player.Y))
+            DrawEdgeArrow(g, item.X - _cameraX, item.Y - _cameraY, centerX, centerY, padX, padTop, viewW - padX, viewH - padBottom, arrowCol, Color.White, isChest, If(isChest, "CHEST", "MAG"), distWorld)
         Next
     End Sub
 
-    Private Sub DrawEdgeArrow(g As Graphics, targetScreenX As Single, targetScreenY As Single, cx As Single, cy As Single, minX As Single, minY As Single, maxX As Single, maxY As Single, fillColor As Color, borderColor As Color, isBoss As Boolean)
+    Private Sub DrawEdgeArrow(g As Graphics, targetScreenX As Single, targetScreenY As Single, cx As Single, cy As Single, minX As Single, minY As Single, maxX As Single, maxY As Single, fillColor As Color, borderColor As Color, isBoss As Boolean, Optional tag As String = "", Optional distancePx As Single = 0.0F)
         Dim dx As Single = targetScreenX - cx
         Dim dy As Single = targetScreenY - cy
         Dim len As Single = MathF.Sqrt(dx * dx + dy * dy)
@@ -452,6 +470,23 @@ Partial Public Class Form1
             g.DrawPolygon(borderPen, triPts)
         End Using
         g.Restore(savedState)
+
+        If Not String.IsNullOrEmpty(tag) Then
+            Dim meters As Integer = Math.Max(1, CInt(Math.Round(distancePx / 32.0F)))
+            Dim lbl As String = String.Format(CultureInfo.InvariantCulture, "{0} {1}m", tag, meters)
+            Dim lblW As Single = 62.0F
+            Dim lblH As Single = 15.0F
+            Dim lblCx As Single = Math.Clamp(edgeX - dirX * 36.0F, minX + lblW * 0.5F - 8.0F, maxX - lblW * 0.5F + 8.0F)
+            Dim lblCy As Single = Math.Clamp(edgeY - dirY * 22.0F, minY + lblH * 0.5F, maxY - lblH * 0.5F)
+            Dim lblRect As New RectangleF(lblCx - lblW * 0.5F, lblCy - lblH * 0.5F, lblW, lblH)
+            Using tagBg As New SolidBrush(Color.FromArgb(205, 12, 16, 30)),
+                  tagPen As New Pen(fillColor, 1.1F),
+                  tagText As New SolidBrush(fillColor)
+                g.FillRectangle(tagBg, lblRect)
+                g.DrawRectangle(tagPen, lblRect.X, lblRect.Y, lblRect.Width, lblRect.Height)
+                g.DrawString(lbl, _offscreenTagFont, tagText, lblRect, _fmtCenter)
+            End Using
+        End If
     End Sub
 
     Private Sub DrawMinimap(g As Graphics)
@@ -1482,12 +1517,13 @@ Partial Public Class Form1
 
     Private Sub DrawFgoOrangeBadge(g As Graphics, cx As Single, cy As Single, label As String, font As Font, centerFmt As StringFormat)
         Dim r As Single = 12.0F
-        Dim badgeRect As New RectangleF(cx - r, cy - r, r * 2.0F, r * 2.0F)
+        Dim badgeW As Single = If(label.Length >= 3, 32.0F, r * 2.0F)
+        Dim badgeRect As New RectangleF(cx - badgeW * 0.5F, cy - r, badgeW, r * 2.0F)
         Using shadowBrush As New SolidBrush(Color.FromArgb(140, 12, 8, 6)),
               fillGrad As New LinearGradientBrush(badgeRect, Color.FromArgb(255, 245, 118, 42), Color.FromArgb(255, 205, 58, 22), LinearGradientMode.Vertical),
               rimPen As New Pen(Color.FromArgb(255, 248, 248, 255), 1.6F),
               txtBrush As New SolidBrush(Color.White)
-            g.FillEllipse(shadowBrush, cx - r + 1.5F, cy - r + 2.0F, r * 2.0F, r * 2.0F)
+            g.FillEllipse(shadowBrush, badgeRect.X + 1.5F, badgeRect.Y + 2.0F, badgeRect.Width, badgeRect.Height)
             g.FillEllipse(fillGrad, badgeRect)
             g.DrawEllipse(rimPen, badgeRect)
             g.DrawString(label, font, txtBrush, badgeRect, centerFmt)
@@ -1528,12 +1564,20 @@ Partial Public Class Form1
         _randomSpriteRect = RectangleF.Empty
         _stagePrevRect = RectangleF.Empty
         _stageNextRect = RectangleF.Empty
-        _levelPrevRect = RectangleF.Empty
-        _levelNextRect = RectangleF.Empty
+        _terminalLevelPillRect = RectangleF.Empty
+        _terminalQuestBackRect = RectangleF.Empty
         _terminalLevelCardRect = RectangleF.Empty
         _terminalEndlessCardRect = RectangleF.Empty
+        _shopButtonRect = RectangleF.Empty
+        _terminalScrollbarRect = RectangleF.Empty
         For i As Integer = 0 To _terminalStageBannerRects.Length - 1
             _terminalStageBannerRects(i) = RectangleF.Empty
+        Next
+        For i As Integer = 0 To _terminalStageUnlockRects.Length - 1
+            _terminalStageUnlockRects(i) = RectangleF.Empty
+        Next
+        For i As Integer = 0 To _terminalQuestCardRects.Length - 1
+            _terminalQuestCardRects(i) = RectangleF.Empty
         Next
 
         Using terminalFont As New Font("Georgia", 22.0F, FontStyle.Bold Or FontStyle.Italic),
@@ -1694,9 +1738,13 @@ Partial Public Class Form1
                 g.DrawPolygon(sqPen, sqPts)
             End Using
 
+            Dim clearedLostbelts As Integer = ScoreManager.GetClearedLostbeltCount(_highScore)
+            Dim maxClearedText As String = If(_highScore.HighestLevelCleared >= 10,
+                String.Format(CultureInfo.InvariantCulture, "Lv.{0}", _highScore.HighestLevelCleared),
+                "--")
             g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0:N0} QP", _highScore.TotalQP), hudBarFont, whiteBrush, statX + 20.0F, h - 101.0F)
-            g.DrawString(String.Format(CultureInfo.InvariantCulture, "Lv.{0}/99", Math.Max(1, _highScore.HighestLevelCleared)), hudNameFont, goldBrush, New RectangleF(statX + 80.0F, h - 102.0F, statW - 80.0F, 18.0F), rightFmt)
-            DrawFgoTerminalDiamondBar(g, statX + 2.0F, h - 81.0F, statW - 4.0F, CSng(Math.Max(1, _highScore.HighestLevelCleared)) / 10.0F, True)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "LB {0}/7 • Max {1}", clearedLostbelts, maxClearedText), hudNameFont, goldBrush, New RectangleF(statX + 76.0F, h - 102.0F, statW - 76.0F, 18.0F), rightFmt)
+            DrawFgoTerminalDiamondBar(g, statX + 2.0F, h - 81.0F, statW - 4.0F, Math.Max(0.14F, CSng(clearedLostbelts) / 7.0F), True)
 
             g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0} {1:N0}", L("BEST", "TERBAIK"), _highScore.BestScore), hudBarFont, cyanBrush, statX + 4.0F, h - 68.0F)
             DrawFgoTerminalDiamondBar(g, statX + 2.0F, h - 50.0F, statW - 4.0F, Math.Clamp(CSng(_highScore.BestScore) / 50000.0F, 0.14F, 1.0F), False)
@@ -1743,213 +1791,234 @@ Partial Public Class Form1
                 DrawFgoOrangeBadge(g, _terminalMissionBoxRect.Right - 4.0F, _terminalMissionBoxRect.Y + 4.0F, claimableMissions.ToString(CultureInfo.InvariantCulture), badgeFont, centerFmt)
             End If
 
-            ' 5. Right-Side Scrollable FGO Quest Banner Stack
+            ' 5. Right-Side Panel: FGO Quest Difficulty Node Picker OR Scrollable Lostbelt Banner Stack
             _terminalListViewportRect = New RectangleF(w * 0.448F, 68.0F, Math.Max(320.0F, w * 0.502F), Math.Max(180.0F, h - 162.0F))
-            Dim listX As Single = _terminalListViewportRect.X + 26.0F
-            Dim bannerW As Single = _terminalListViewportRect.Width - 46.0F
-            Dim gateH As Single = 72.0F
-            Dim stageBannerH As Single = 84.0F
-            Dim stageRowStep As Single = 114.0F
-            Dim totalContentH As Single = 14.0F + gateH + 18.0F + 6.0F * stageRowStep + 16.0F
-            _terminalScrollMax = Math.Max(0.0F, totalContentH - _terminalListViewportRect.Height)
-            _terminalScrollTarget = Math.Clamp(_terminalScrollTarget, 0.0F, _terminalScrollMax)
-            _terminalScrollOffset = Math.Clamp(_terminalScrollOffset, 0.0F, _terminalScrollMax)
+            If _terminalQuestPickerOpen AndAlso _playMode = PlayMode.LevelMode Then
+                DrawTerminalQuestDifficultyPicker(g, _terminalListViewportRect)
+            Else
+                Dim listX As Single = _terminalListViewportRect.X + 26.0F
+                Dim bannerW As Single = _terminalListViewportRect.Width - 46.0F
+                Dim gateH As Single = 72.0F
+                Dim stageBannerH As Single = 84.0F
+                Dim stageRowStep As Single = 114.0F
+                Dim totalContentH As Single = 14.0F + gateH + 18.0F + 8.0F * stageRowStep + 16.0F
+                _terminalScrollMax = Math.Max(0.0F, totalContentH - _terminalListViewportRect.Height)
+                _terminalScrollTarget = Math.Clamp(_terminalScrollTarget, 0.0F, _terminalScrollMax)
+                _terminalScrollOffset = Math.Clamp(_terminalScrollOffset, 0.0F, _terminalScrollMax)
 
-            Dim clipList As GraphicsState = g.Save()
-            g.SetClip(_terminalListViewportRect)
+                Dim clipList As GraphicsState = g.Save()
+                g.SetClip(_terminalListViewportRect)
 
-            Dim curY As Single = _terminalListViewportRect.Y + 14.0F - _terminalScrollOffset
+                Dim curY As Single = _terminalListViewportRect.Y + 14.0F - _terminalScrollOffset
 
-            ' 5a. Top Special Banner -> Chaldea Gate (Chaldea QP Shop)
-            _shopButtonRect = New RectangleF(listX, curY, bannerW, gateH)
-            Dim shopHov As Boolean = _shopButtonRect.Contains(_mousePos)
-            Using gateInner As New SolidBrush(Color.FromArgb(230, 175, 212, 245)),
-                  gateGloss As New LinearGradientBrush(_shopButtonRect, Color.FromArgb(110, 255, 255, 255), Color.FromArgb(30, 16, 48, 128), LinearGradientMode.Vertical),
-                  gateBorder As New Pen(If(shopHov, Color.White, Color.FromArgb(245, 212, 226, 246)), If(shopHov, 2.8F, 2.0F)),
-                  gateDarkPen As New Pen(Color.FromArgb(220, 24, 42, 82), 3.6F)
-                g.FillRectangle(gateInner, _shopButtonRect)
-                If AssetManager.BannerChaldeaGateImage IsNot Nothing Then
-                    DrawBitmapCoverCrop(g, AssetManager.BannerChaldeaGateImage, _shopButtonRect)
-                End If
-                g.FillRectangle(gateGloss, _shopButtonRect)
-                g.DrawRectangle(gateDarkPen, _shopButtonRect.X, _shopButtonRect.Y, _shopButtonRect.Width, _shopButtonRect.Height)
-                g.DrawRectangle(gateBorder, _shopButtonRect.X, _shopButtonRect.Y, _shopButtonRect.Width, _shopButtonRect.Height)
-
-                Dim gateTextRect As New RectangleF(_shopButtonRect.X + 16.0F, _shopButtonRect.Y + 6.0F, _shopButtonRect.Width - 32.0F, 36.0F)
-                g.DrawString("Chaldea Gate", bannerTitleFont, shadowBrush, New RectangleF(gateTextRect.X + 2.0F, gateTextRect.Y + 2.0F, gateTextRect.Width, gateTextRect.Height), centerFmt)
-                g.DrawString("Chaldea Gate", bannerTitleFont, whiteBrush, gateTextRect, centerFmt)
-
-                Dim gateSub As String = String.Format(CultureInfo.InvariantCulture, "{0}  •  {1:N0} QP  [H]", L("Permanent QP Shop", "Toko Upgrade QP Permanen"), _highScore.TotalQP)
-                Dim gateSubRect As New RectangleF(_shopButtonRect.X + 16.0F, _shopButtonRect.Y + 42.0F, _shopButtonRect.Width - 32.0F, 22.0F)
-                g.DrawString(gateSub, bannerSubFont, shadowBrush, New RectangleF(gateSubRect.X + 1.0F, gateSubRect.Y + 1.0F, gateSubRect.Width, gateSubRect.Height), centerFmt)
-                g.DrawString(gateSub, bannerSubFont, cyanBrush, gateSubRect, centerFmt)
-
-                ' Overlapping NEW! gold tag top-left
-                Dim gTagRect As New RectangleF(_shopButtonRect.X - 6.0F, _shopButtonRect.Y - 8.0F, 52.0F, 18.0F)
-                Using gTagBrush As New SolidBrush(Color.FromArgb(255, 224, 62)),
-                      gTagPen As New Pen(Color.FromArgb(28, 36, 60), 1.5F)
-                    g.FillRectangle(gTagBrush, gTagRect)
-                    g.DrawRectangle(gTagPen, gTagRect.X, gTagRect.Y, gTagRect.Width, gTagRect.Height)
-                    g.DrawString("NEW!", tinyFont, navyBrush, gTagRect, centerFmt)
-                End Using
-            End Using
-            If affordableUpgrades > 0 Then
-                DrawFgoOrangeBadge(g, _shopButtonRect.Right - 10.0F, _shopButtonRect.Y + 4.0F, affordableUpgrades.ToString(CultureInfo.InvariantCulture), badgeFont, centerFmt)
-            End If
-
-            curY += gateH + 18.0F
-
-            ' 5b. 6 Scrollable FGO Hexagonal Singularity / Mode Banners (5 Arenas + Endless Mode)
-            For i As Integer = 0 To 5
-                Dim isEndlessBanner As Boolean = (i = 5)
-                Dim bannerTop As Single = curY + CSng(i) * stageRowStep + 18.0F
-                Dim bRect As New RectangleF(listX, bannerTop, bannerW, stageBannerH)
-                If bRect.Bottom < _terminalListViewportRect.Y - 26.0F OrElse bRect.Y - 20.0F > _terminalListViewportRect.Bottom Then
-                    Continue For
-                End If
-                _terminalStageBannerRects(i) = bRect
-
-                Dim isActive As Boolean = If(isEndlessBanner, (_playMode = PlayMode.EndlessMode), (_playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i))
-                Dim isHov As Boolean = bRect.Contains(_mousePos)
-
-                ' Header label directly above banner right-ish/top (matching FGO "Lostbelt No.X")
-                Dim singHeader As String = If(isEndlessBanner,
-                    L("Extra Singularity  [TAB]", "Singularitas Ekstra  [TAB]"),
-                    String.Format(CultureInfo.InvariantCulture, "{0} No.{1}", L("Singularity", "Singularitas"), i + 1))
-                g.DrawString(singHeader, singularityFont, shadowBrush, bRect.Right - 22.0F, bRect.Y - 16.0F, rightFmt)
-                g.DrawString(singHeader, singularityFont, whiteBrush, bRect.Right - 23.0F, bRect.Y - 17.0F, rightFmt)
-
-                Dim artBmp As Bitmap = Nothing
-                Dim fallbackBgCol As Color = Color.FromArgb(24, 52, 82)
-                Dim crestCol As Color = Color.FromArgb(125, 232, 255)
-                Select Case i
-                    Case 0, 1
-                        artBmp = AssetManager.BannerStageBlueImage
-                        fallbackBgCol = Color.FromArgb(16, 62, 88)
-                        crestCol = Color.FromArgb(120, 238, 255)
-                    Case 2
-                        artBmp = AssetManager.BannerStageMagentaImage
-                        fallbackBgCol = Color.FromArgb(146, 48, 128)
-                        crestCol = Color.FromArgb(255, 198, 245)
-                    Case 3
-                        artBmp = AssetManager.BannerStageGoldImage
-                        fallbackBgCol = Color.FromArgb(72, 44, 24)
-                        crestCol = Color.FromArgb(255, 222, 118)
-                    Case 4
-                        artBmp = If(AssetManager.BannerStageMagentaImage, AssetManager.BannerStageBlueImage)
-                        fallbackBgCol = Color.FromArgb(62, 28, 96)
-                        crestCol = Color.FromArgb(210, 150, 255)
-                    Case Else
-                        artBmp = If(AssetManager.BannerStageGoldImage, AssetManager.BannerStageBlueImage)
-                        fallbackBgCol = Color.FromArgb(22, 36, 78)
-                        crestCol = Color.FromArgb(125, 238, 255)
-                End Select
-
-                Using hexPath As GraphicsPath = CreateFgoHexBannerPath(bRect, 20.0F),
-                      outerHexPen As New Pen(Color.FromArgb(230, 14, 22, 42), 4.6F),
-                      rimHexPen As New Pen(If(isActive, Color.FromArgb(255, 255, 222, 92), If(isHov, Color.White, Color.FromArgb(235, 205, 220, 242))), If(isActive OrElse isHov, 2.8F, 1.8F)),
-                      fbBrush As New SolidBrush(fallbackBgCol),
-                      vigBrush As New SolidBrush(Color.FromArgb(If(i = 2, 75, 92), 8, 12, 26)),
-                      crestPen As New Pen(Color.FromArgb(185, crestCol), 2.0F),
-                      crestGlow As New SolidBrush(Color.FromArgb(65, crestCol))
-
-                    Dim clipHex As GraphicsState = g.Save()
-                    g.SetClip(hexPath)
-                    g.FillPath(fbBrush, hexPath)
-                    If artBmp IsNot Nothing Then
-                        DrawBitmapCoverCrop(g, artBmp, bRect)
+                ' 5a. Top Special Banner -> Chaldea Gate (Chaldea QP Shop)
+                _shopButtonRect = New RectangleF(listX, curY, bannerW, gateH)
+                Dim shopHov As Boolean = _shopButtonRect.Contains(_mousePos)
+                Using gateInner As New SolidBrush(Color.FromArgb(230, 175, 212, 245)),
+                      gateGloss As New LinearGradientBrush(_shopButtonRect, Color.FromArgb(110, 255, 255, 255), Color.FromArgb(30, 16, 48, 128), LinearGradientMode.Vertical),
+                      gateBorder As New Pen(If(shopHov, Color.White, Color.FromArgb(245, 212, 226, 246)), If(shopHov, 2.8F, 2.0F)),
+                      gateDarkPen As New Pen(Color.FromArgb(220, 24, 42, 82), 3.6F)
+                    g.FillRectangle(gateInner, _shopButtonRect)
+                    If AssetManager.BannerChaldeaGateImage IsNot Nothing Then
+                        DrawBitmapCoverCrop(g, AssetManager.BannerChaldeaGateImage, _shopButtonRect)
                     End If
-                    g.FillRectangle(vigBrush, bRect)
+                    g.FillRectangle(gateGloss, _shopButtonRect)
+                    g.DrawRectangle(gateDarkPen, _shopButtonRect.X, _shopButtonRect.Y, _shopButtonRect.Width, _shopButtonRect.Height)
+                    g.DrawRectangle(gateBorder, _shopButtonRect.X, _shopButtonRect.Y, _shopButtonRect.Width, _shopButtonRect.Height)
 
-                    ' Decorative FGO Starburst Crest inside banner side
-                    Dim emblemX As Single = If(i Mod 2 = 0, bRect.Right - 64.0F, bRect.X + 64.0F)
-                    Dim emblemY As Single = bRect.Y + bRect.Height * 0.5F
-                    g.FillEllipse(crestGlow, emblemX - 28.0F, emblemY - 28.0F, 56.0F, 56.0F)
-                    For angIdx As Integer = 0 To 7
-                        Dim a As Single = CSng(angIdx) * (MathF.PI / 4.0F)
-                        Dim len As Single = If(angIdx Mod 2 = 0, 26.0F, 16.0F)
-                        g.DrawLine(crestPen, emblemX, emblemY, emblemX + MathF.Cos(a) * len, emblemY + MathF.Sin(a) * len)
-                    Next
-                    g.DrawEllipse(crestPen, emblemX - 18.0F, emblemY - 18.0F, 36.0F, 36.0F)
-                    g.Restore(clipHex)
+                    Dim gateTextRect As New RectangleF(_shopButtonRect.X + 16.0F, _shopButtonRect.Y + 6.0F, _shopButtonRect.Width - 32.0F, 36.0F)
+                    g.DrawString("Chaldea Gate", bannerTitleFont, shadowBrush, New RectangleF(gateTextRect.X + 2.0F, gateTextRect.Y + 2.0F, gateTextRect.Width, gateTextRect.Height), centerFmt)
+                    g.DrawString("Chaldea Gate", bannerTitleFont, whiteBrush, gateTextRect, centerFmt)
 
-                    g.DrawPath(outerHexPen, hexPath)
-                    g.DrawPath(rimHexPen, hexPath)
+                    Dim gateSub As String = String.Format(CultureInfo.InvariantCulture, "{0}  •  {1:N0} QP  [H]", L("Permanent QP Shop", "Toko Upgrade QP Permanen"), _highScore.TotalQP)
+                    Dim gateSubRect As New RectangleF(_shopButtonRect.X + 16.0F, _shopButtonRect.Y + 42.0F, _shopButtonRect.Width - 32.0F, 22.0F)
+                    g.DrawString(gateSub, bannerSubFont, shadowBrush, New RectangleF(gateSubRect.X + 1.0F, gateSubRect.Y + 1.0F, gateSubRect.Width, gateSubRect.Height), centerFmt)
+                    g.DrawString(gateSub, bannerSubFont, cyanBrush, gateSubRect, centerFmt)
+
+                    ' Overlapping NEW! gold tag top-left
+                    Dim gTagRect As New RectangleF(_shopButtonRect.X - 6.0F, _shopButtonRect.Y - 8.0F, 52.0F, 18.0F)
+                    Using gTagBrush As New SolidBrush(Color.FromArgb(255, 224, 62)),
+                          gTagPen As New Pen(Color.FromArgb(28, 36, 60), 1.5F)
+                        g.FillRectangle(gTagBrush, gTagRect)
+                        g.DrawRectangle(gTagPen, gTagRect.X, gTagRect.Y, gTagRect.Width, gTagRect.Height)
+                        g.DrawString("NEW!", tinyFont, navyBrush, gTagRect, centerFmt)
+                    End Using
                 End Using
-
-                Dim bTitle As String
-                Dim bSub As String
-                If isEndlessBanner Then
-                    bTitle = L("Endless Singularity", "Singularitas Tak Terbatas")
-                    bSub = String.Format(CultureInfo.InvariantCulture, "{0} • {1}: {2:N0}", L("No Time Limit (Boss / 60s)", "Tanpa Batas Waktu (Boss / 60d)"), L("Best Kills", "Kill Terbaik"), _highScore.BestKills)
-                Else
-                    Dim st As StageTheme = GameKeys.AllStages(i)
-                    bTitle = st.Name
-                    bSub = GameKeys.GetStageSubtitle(st, isId)
+                If affordableUpgrades > 0 Then
+                    DrawFgoOrangeBadge(g, _shopButtonRect.Right - 10.0F, _shopButtonRect.Y + 4.0F, affordableUpgrades.ToString(CultureInfo.InvariantCulture), badgeFont, centerFmt)
                 End If
 
-                Dim subRect As New RectangleF(bRect.X + 28.0F, bRect.Y + 12.0F, bRect.Width - 56.0F, 20.0F)
-                Dim titleRect As New RectangleF(bRect.X + 28.0F, bRect.Y + 34.0F, bRect.Width - 56.0F, 36.0F)
-                g.DrawString(bSub, bannerSubFont, shadowBrush, New RectangleF(subRect.X + 1.5F, subRect.Y + 1.5F, subRect.Width, subRect.Height), centerFmt)
-                g.DrawString(bSub, bannerSubFont, whiteBrush, subRect, centerFmt)
-                g.DrawString(bTitle, bannerTitleFont, shadowBrush, New RectangleF(titleRect.X + 2.0F, titleRect.Y + 2.0F, titleRect.Width, titleRect.Height), centerFmt)
-                g.DrawString(bTitle, bannerTitleFont, If(isActive, goldBrush, whiteBrush), titleRect, centerFmt)
+                curY += gateH + 18.0F
 
-                ' -CLEAR- plaque at bottom-left when Level Mode stage was cleared at least once
-                If Not isEndlessBanner AndAlso _highScore.HighestLevelCleared >= 1 Then
-                    Dim clrRect As New RectangleF(bRect.X + 12.0F, bRect.Bottom - 14.0F, 72.0F, 18.0F)
-                    Using clrGrad As New LinearGradientBrush(clrRect, Color.FromArgb(245, 240, 248, 255), Color.FromArgb(245, 175, 204, 236), LinearGradientMode.Vertical),
-                          clrPen As New Pen(Color.FromArgb(230, 32, 62, 118), 1.5F)
-                        g.FillRectangle(clrGrad, clrRect)
-                        g.DrawRectangle(clrPen, clrRect.X, clrRect.Y, clrRect.Width, clrRect.Height)
-                        g.DrawString("-CLEAR-", tinyFont, navyBrush, clrRect, centerFmt)
+                ' 5b. 8 Scrollable FGO Hexagonal Lostbelt / Mode Banners (7 Lostbelts + Endless Mode)
+                For i As Integer = 0 To 7
+                    Dim isEndlessBanner As Boolean = (i = 7)
+                    Dim bannerTop As Single = curY + CSng(i) * stageRowStep + 18.0F
+                    Dim bRect As New RectangleF(listX, bannerTop, bannerW, stageBannerH)
+                    If bRect.Bottom < _terminalListViewportRect.Y - 26.0F OrElse bRect.Y - 20.0F > _terminalListViewportRect.Bottom Then
+                        Continue For
+                    End If
+                    _terminalStageBannerRects(i) = bRect
+
+                    Dim st As StageTheme = If(isEndlessBanner, Nothing, GameKeys.AllStages(i))
+                    Dim isStageUnlocked As Boolean = If(isEndlessBanner, True, ScoreManager.IsStageUnlocked(_highScore, st))
+                    Dim isStageCleared As Boolean = If(isEndlessBanner, False, ScoreManager.IsStageCleared(_highScore, st.Id))
+                    Dim isActive As Boolean = If(isEndlessBanner, (_playMode = PlayMode.EndlessMode), (_playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i))
+                    Dim isHov As Boolean = bRect.Contains(_mousePos)
+
+                    ' Header label directly above banner right-ish/top (matching FGO "Lostbelt No.X")
+                    Dim singHeader As String = If(isEndlessBanner,
+                        L("Extra Singularity  [TAB]", "Singularitas Ekstra  [TAB]"),
+                        String.Format(CultureInfo.InvariantCulture, "Lostbelt No.{0}", st.LostbeltNumber))
+                    g.DrawString(singHeader, singularityFont, shadowBrush, bRect.Right - 22.0F, bRect.Y - 16.0F, rightFmt)
+                    g.DrawString(singHeader, singularityFont, whiteBrush, bRect.Right - 23.0F, bRect.Y - 17.0F, rightFmt)
+
+                    Dim artBmp As Bitmap = Nothing
+                    Dim fallbackBgCol As Color = Color.FromArgb(24, 52, 82)
+                    Dim crestCol As Color = Color.FromArgb(125, 232, 255)
+                    Select Case i
+                        Case 0, 1, 4
+                            artBmp = AssetManager.BannerStageBlueImage
+                            fallbackBgCol = If(i = 0, Color.FromArgb(24, 72, 108), If(i = 1, Color.FromArgb(32, 48, 86), Color.FromArgb(22, 42, 76)))
+                            crestCol = If(i = 4, Color.FromArgb(255, 222, 118), Color.FromArgb(120, 238, 255))
+                        Case 2, 3, 5
+                            artBmp = AssetManager.BannerStageMagentaImage
+                            fallbackBgCol = If(i = 2, Color.FromArgb(126, 36, 62), If(i = 3, Color.FromArgb(62, 28, 96), Color.FromArgb(18, 68, 72)))
+                            crestCol = If(i = 5, Color.FromArgb(132, 245, 212), Color.FromArgb(255, 198, 245))
+                        Case 6
+                            artBmp = AssetManager.BannerStageGoldImage
+                            fallbackBgCol = Color.FromArgb(72, 48, 20)
+                            crestCol = Color.FromArgb(255, 222, 98)
+                        Case Else
+                            artBmp = If(AssetManager.BannerStageGoldImage, AssetManager.BannerStageBlueImage)
+                            fallbackBgCol = Color.FromArgb(22, 36, 78)
+                            crestCol = Color.FromArgb(125, 238, 255)
+                    End Select
+
+                    Using hexPath As GraphicsPath = CreateFgoHexBannerPath(bRect, 20.0F),
+                          outerHexPen As New Pen(Color.FromArgb(230, 14, 22, 42), 4.6F),
+                          rimHexPen As New Pen(If(isActive, Color.FromArgb(255, 255, 222, 92), If(isHov, Color.White, Color.FromArgb(235, 205, 220, 242))), If(isActive OrElse isHov, 2.8F, 1.8F)),
+                          fbBrush As New SolidBrush(fallbackBgCol),
+                          vigBrush As New SolidBrush(Color.FromArgb(If(isStageUnlocked, 86, 165), 8, 12, 26)),
+                          crestPen As New Pen(Color.FromArgb(If(isStageUnlocked, 185, 85), crestCol), 2.0F),
+                          crestGlow As New SolidBrush(Color.FromArgb(If(isStageUnlocked, 65, 24), crestCol))
+
+                        Dim clipHex As GraphicsState = g.Save()
+                        g.SetClip(hexPath)
+                        g.FillPath(fbBrush, hexPath)
+                        If artBmp IsNot Nothing Then
+                            DrawBitmapCoverCrop(g, artBmp, bRect)
+                        End If
+                        g.FillRectangle(vigBrush, bRect)
+
+                        ' Decorative FGO Starburst Crest inside banner side
+                        Dim emblemX As Single = If(i Mod 2 = 0, bRect.Right - 64.0F, bRect.X + 64.0F)
+                        Dim emblemY As Single = bRect.Y + bRect.Height * 0.5F
+                        g.FillEllipse(crestGlow, emblemX - 28.0F, emblemY - 28.0F, 56.0F, 56.0F)
+                        For angIdx As Integer = 0 To 7
+                            Dim a As Single = CSng(angIdx) * (MathF.PI / 4.0F)
+                            Dim len As Single = If(angIdx Mod 2 = 0, 26.0F, 16.0F)
+                            g.DrawLine(crestPen, emblemX, emblemY, emblemX + MathF.Cos(a) * len, emblemY + MathF.Sin(a) * len)
+                        Next
+                        g.DrawEllipse(crestPen, emblemX - 18.0F, emblemY - 18.0F, 36.0F, 36.0F)
+                        g.Restore(clipHex)
+
+                        g.DrawPath(outerHexPen, hexPath)
+                        g.DrawPath(rimHexPen, hexPath)
                     End Using
-                End If
 
-                ' Active NEXT ▼ golden indicator or orange badge
-                Dim badgeStr As String = If(isEndlessBanner, "∞", _selectedGameLevel.ToString(CultureInfo.InvariantCulture))
-                DrawFgoOrangeBadge(g, bRect.Right - 14.0F, bRect.Y + 4.0F, badgeStr, badgeFont, centerFmt)
-                If isActive Then
-                    Dim nextRect As New RectangleF(bRect.Right - 96.0F, bRect.Y - 12.0F, 64.0F, 20.0F)
-                    Using nextBg As New SolidBrush(Color.FromArgb(255, 224, 62)),
-                          nextPen As New Pen(Color.FromArgb(24, 34, 58), 1.5F)
-                        g.FillRectangle(nextBg, nextRect)
-                        g.DrawRectangle(nextPen, nextRect.X, nextRect.Y, nextRect.Width, nextRect.Height)
-                        g.DrawString("NEXT ▼", tinyFont, navyBrush, nextRect, centerFmt)
-                    End Using
-                End If
+                    Dim bTitle As String
+                    Dim bSub As String
+                    If isEndlessBanner Then
+                        bTitle = L("Endless Singularity", "Singularitas Tak Terbatas")
+                        bSub = String.Format(CultureInfo.InvariantCulture, "{0} • {1}: {2:N0}", L("No Time Limit (Boss / 60s)", "Tanpa Batas Waktu (Boss / 60d)"), L("Best Kills", "Kill Terbaik"), _highScore.BestKills)
+                    Else
+                        bTitle = String.Format(CultureInfo.InvariantCulture, "{0}: {1}", st.ChapterCode, st.Name)
+                        bSub = String.Format(CultureInfo.InvariantCulture, "{0}: {1}  •  {2}", L("King", "Raja"), st.LostbeltKingName, GameKeys.GetStageSubtitle(st, isId))
+                    End If
 
-                ' Compact Level [ - LV.N + ] tag on the left of the active Level Mode banner
-                If Not isEndlessBanner AndAlso _playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i Then
-                    Dim lvTagRect As New RectangleF(bRect.X - 18.0F, bRect.Y + 6.0F, 56.0F, 48.0F)
-                    Using lvTagGrad As New LinearGradientBrush(lvTagRect, Color.FromArgb(250, 252, 254, 255), Color.FromArgb(250, 206, 218, 238), LinearGradientMode.Vertical),
-                          lvTagPen As New Pen(Color.FromArgb(230, 38, 62, 112), 1.6F)
-                        g.FillRectangle(lvTagGrad, lvTagRect)
-                        g.DrawRectangle(lvTagPen, lvTagRect.X, lvTagRect.Y, lvTagRect.Width, lvTagRect.Height)
-                        g.DrawString(String.Format(CultureInfo.InvariantCulture, "LV.{0}", _selectedGameLevel), tinyFont, navyBrush, New RectangleF(lvTagRect.X, lvTagRect.Y + 3.0F, lvTagRect.Width, 16.0F), centerFmt)
-                    End Using
-                    _levelPrevRect = New RectangleF(lvTagRect.X + 4.0F, lvTagRect.Y + 22.0F, 22.0F, 22.0F)
-                    _levelNextRect = New RectangleF(lvTagRect.X + 30.0F, lvTagRect.Y + 22.0F, 22.0F, 22.0F)
-                    DrawInteractiveButton(g, _levelPrevRect, "-", Color.FromArgb(34, 72, 134), tinyFont, centerFmt)
-                    DrawInteractiveButton(g, _levelNextRect, "+", Color.FromArgb(34, 72, 134), tinyFont, centerFmt)
-                End If
-            Next
+                    Dim subRect As New RectangleF(bRect.X + 28.0F, bRect.Y + 10.0F, bRect.Width - 56.0F, 20.0F)
+                    Dim titleRect As New RectangleF(bRect.X + 28.0F, bRect.Y + 30.0F, bRect.Width - 56.0F, 34.0F)
+                    g.DrawString(bSub, bannerSubFont, shadowBrush, New RectangleF(subRect.X + 1.5F, subRect.Y + 1.5F, subRect.Width, subRect.Height), centerFmt)
+                    g.DrawString(bSub, bannerSubFont, whiteBrush, subRect, centerFmt)
+                    g.DrawString(bTitle, bannerTitleFont, shadowBrush, New RectangleF(titleRect.X + 2.0F, titleRect.Y + 2.0F, titleRect.Width, titleRect.Height), centerFmt)
+                    g.DrawString(bTitle, bannerTitleFont, If(Not isStageUnlocked, cyanBrush, If(isActive, goldBrush, whiteBrush)), titleRect, centerFmt)
 
-            g.Restore(clipList)
+                    ' -CLEAR- plaque at bottom-left when this Lostbelt was cleared
+                    If isStageCleared Then
+                        Dim clrRect As New RectangleF(bRect.X + 12.0F, bRect.Bottom - 14.0F, 72.0F, 18.0F)
+                        Using clrGrad As New LinearGradientBrush(clrRect, Color.FromArgb(245, 240, 248, 255), Color.FromArgb(245, 175, 204, 236), LinearGradientMode.Vertical),
+                              clrPen As New Pen(Color.FromArgb(230, 32, 62, 118), 1.5F)
+                            g.FillRectangle(clrGrad, clrRect)
+                            g.DrawRectangle(clrPen, clrRect.X, clrRect.Y, clrRect.Width, clrRect.Height)
+                            g.DrawString("-CLEAR-", tinyFont, navyBrush, clrRect, centerFmt)
+                        End Using
+                    End If
 
-            ' 5c. Right-Edge FGO Vertical Scrollbar
-            _terminalScrollbarRect = New RectangleF(_terminalListViewportRect.Right + 4.0F, _terminalListViewportRect.Y + 8.0F, 12.0F, _terminalListViewportRect.Height - 16.0F)
-            Using sbTrack As New SolidBrush(Color.FromArgb(145, 16, 32, 64)),
-                  sbThumbGrad As New LinearGradientBrush(_terminalScrollbarRect, Color.FromArgb(250, 252, 254, 255), Color.FromArgb(245, 185, 208, 238), LinearGradientMode.Horizontal),
-                  sbBorder As New Pen(Color.FromArgb(220, 42, 74, 128), 1.4F)
-                g.FillRectangle(sbTrack, _terminalScrollbarRect.X + 3.0F, _terminalScrollbarRect.Y, 6.0F, _terminalScrollbarRect.Height)
-                Dim thumbH As Single = If(_terminalScrollMax > 0.0F, Math.Max(46.0F, _terminalScrollbarRect.Height * (_terminalListViewportRect.Height / totalContentH)), _terminalScrollbarRect.Height)
-                Dim scrollFrac As Single = If(_terminalScrollMax > 0.0F, _terminalScrollOffset / _terminalScrollMax, 0.0F)
-                Dim thumbY As Single = _terminalScrollbarRect.Y + scrollFrac * Math.Max(0.0F, _terminalScrollbarRect.Height - thumbH)
-                Dim thumbRect As New RectangleF(_terminalScrollbarRect.X, thumbY, _terminalScrollbarRect.Width, thumbH)
-                g.FillRectangle(sbThumbGrad, thumbRect)
-                g.DrawRectangle(sbBorder, thumbRect.X, thumbRect.Y, thumbRect.Width, thumbRect.Height)
-            End Using
+                    ' Locked Lostbelt -> Unlock button with QP directly inside banner
+                    If Not isEndlessBanner AndAlso Not isStageUnlocked Then
+                        Dim canBuyStage As Boolean = (_highScore.TotalQP >= st.UnlockCostQP)
+                        Dim uBtnRect As New RectangleF(bRect.Right - 166.0F, bRect.Bottom - 22.0F, 148.0F, 20.0F)
+                        _terminalStageUnlockRects(i) = uBtnRect
+                        Dim uHov As Boolean = uBtnRect.Contains(_mousePos)
+                        Using uBg As New SolidBrush(If(canBuyStage, If(uHov, Color.FromArgb(245, 235, 175, 42), Color.FromArgb(240, 198, 138, 24)), Color.FromArgb(225, 58, 66, 86))),
+                              uPen As New Pen(If(canBuyStage, Color.FromArgb(255, 255, 234, 138), Color.FromArgb(190, 140, 152, 178)), 1.4F)
+                            g.FillRectangle(uBg, uBtnRect)
+                            g.DrawRectangle(uPen, uBtnRect.X, uBtnRect.Y, uBtnRect.Width, uBtnRect.Height)
+                            g.DrawString(String.Format(CultureInfo.InvariantCulture, "🔓 {0:N0} QP", st.UnlockCostQP), tinyFont, If(canBuyStage, navyBrush, whiteBrush), uBtnRect, centerFmt)
+                        End Using
+                        Dim lockTagRect As New RectangleF(bRect.X + 18.0F, bRect.Bottom - 21.0F, 158.0F, 18.0F)
+                        Using lockBg As New SolidBrush(Color.FromArgb(215, 36, 18, 28)),
+                              lockPen As New Pen(Color.FromArgb(220, 255, 118, 128), 1.2F)
+                            g.FillRectangle(lockBg, lockTagRect)
+                            g.DrawRectangle(lockPen, lockTagRect.X, lockTagRect.Y, lockTagRect.Width, lockTagRect.Height)
+                            g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0} LB{1}", L("LOCKED • Clear", "TERKUNCI • Selesaikan"), st.LostbeltNumber - 1), tinyFont, whiteBrush, lockTagRect, centerFmt)
+                        End Using
+                    End If
+
+                    ' Active NEXT ▼ golden indicator or orange badge
+                    Dim badgeStr As String = If(isEndlessBanner, "∞", _selectedGameLevel.ToString(CultureInfo.InvariantCulture))
+                    DrawFgoOrangeBadge(g, bRect.Right - 14.0F, bRect.Y + 4.0F, badgeStr, badgeFont, centerFmt)
+                    If isActive Then
+                        Dim nextRect As New RectangleF(bRect.Right - 96.0F, bRect.Y - 12.0F, 64.0F, 20.0F)
+                        Using nextBg As New SolidBrush(Color.FromArgb(255, 224, 62)),
+                              nextPen As New Pen(Color.FromArgb(24, 34, 58), 1.5F)
+                            g.FillRectangle(nextBg, nextRect)
+                            g.DrawRectangle(nextPen, nextRect.X, nextRect.Y, nextRect.Width, nextRect.Height)
+                            g.DrawString("NEXT ▼", tinyFont, navyBrush, nextRect, centerFmt)
+                        End Using
+                    End If
+
+                    ' Clickable FGO Recommend Lv. pill on active unlocked Level Mode banner
+                    If Not isEndlessBanner AndAlso isStageUnlocked AndAlso _playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i Then
+                        Dim pillRect As New RectangleF(bRect.X + 18.0F, bRect.Y - 13.0F, 126.0F, 22.0F)
+                        _terminalLevelPillRect = RectangleF.Intersect(pillRect, _terminalListViewportRect)
+                        Dim pillHov As Boolean = pillRect.Contains(_mousePos)
+                        Using lvPillGrad As New LinearGradientBrush(pillRect, If(pillHov, Color.FromArgb(255, 255, 248, 222), Color.FromArgb(252, 248, 236, 198)), Color.FromArgb(250, 226, 198, 134), LinearGradientMode.Vertical),
+                              lvPillPen As New Pen(If(pillHov, Color.White, Color.FromArgb(240, 42, 68, 126)), If(pillHov, 2.0F, 1.6F))
+                            g.FillRectangle(lvPillGrad, pillRect)
+                            g.DrawRectangle(lvPillPen, pillRect.X, pillRect.Y, pillRect.Width, pillRect.Height)
+                            g.DrawString(String.Format(CultureInfo.InvariantCulture, "REC. LV.{0} ▾", _selectedGameLevel), tinyFont, navyBrush, pillRect, centerFmt)
+                        End Using
+                    End If
+                Next
+
+                g.Restore(clipList)
+
+                ' 5c. Right-Edge FGO Vertical Scrollbar
+                _terminalScrollbarRect = New RectangleF(_terminalListViewportRect.Right + 4.0F, _terminalListViewportRect.Y + 8.0F, 12.0F, _terminalListViewportRect.Height - 16.0F)
+                Using sbTrack As New SolidBrush(Color.FromArgb(145, 16, 32, 64)),
+                      sbThumbGrad As New LinearGradientBrush(_terminalScrollbarRect, Color.FromArgb(250, 252, 254, 255), Color.FromArgb(245, 185, 208, 238), LinearGradientMode.Horizontal),
+                      sbBorder As New Pen(Color.FromArgb(220, 42, 74, 128), 1.4F)
+                    g.FillRectangle(sbTrack, _terminalScrollbarRect.X + 3.0F, _terminalScrollbarRect.Y, 6.0F, _terminalScrollbarRect.Height)
+                    Dim thumbH As Single = If(_terminalScrollMax > 0.0F, Math.Max(46.0F, _terminalScrollbarRect.Height * (_terminalListViewportRect.Height / totalContentH)), _terminalScrollbarRect.Height)
+                    Dim scrollFrac As Single = If(_terminalScrollMax > 0.0F, _terminalScrollOffset / _terminalScrollMax, 0.0F)
+                    Dim thumbY As Single = _terminalScrollbarRect.Y + scrollFrac * Math.Max(0.0F, _terminalScrollbarRect.Height - thumbH)
+                    Dim thumbRect As New RectangleF(_terminalScrollbarRect.X, thumbY, _terminalScrollbarRect.Width, thumbH)
+                    g.FillRectangle(sbThumbGrad, thumbRect)
+                    g.DrawRectangle(sbBorder, thumbRect.X, thumbRect.Y, thumbRect.Width, thumbRect.Height)
+                End Using
+            End If
 
             ' 6. Bottom-Right Glowing Cyan FGO MENU & SORTIE Dock
             Dim dockRect As New RectangleF(w - 374.0F, h - 76.0F, 354.0F, 64.0F)
@@ -1967,24 +2036,182 @@ Partial Public Class Form1
                 TruncateLabel(GameKeys.GetPairMasterDisplayName(activePair, _highScore.MasterGender).Split(" "c)(0), 9),
                 TruncateLabel(activePair.ServantName.Split(" "c)(0), 9))
             DrawFgoMetallicPill(g, _terminalServantBtnRect, L("DUO [C]", "TIM [C]"), pairBtnSub, False, dockTitleFont, dockSubFont, centerFmt)
-            Dim sortieSub As String = If(_playMode = PlayMode.EndlessMode, L("ENDLESS  [ENTER]", "TAK TERBATAS  [ENTER]"), String.Format(CultureInfo.InvariantCulture, "LV.{0}  [ENTER]", _selectedGameLevel))
-            DrawFgoMetallicPill(g, _startButtonRect, L("SORTIE", "MULAI"), sortieSub, True, dockTitleFont, dockSubFont, centerFmt)
+            Dim curStage As StageTheme = GetCurrentStage()
+            Dim curStageOpen As Boolean = (_playMode = PlayMode.EndlessMode) OrElse ScoreManager.IsStageUnlocked(_highScore, curStage)
+            Dim sortieSub As String = If(_playMode = PlayMode.EndlessMode,
+                L("ENDLESS  [ENTER]", "TAK TERBATAS  [ENTER]"),
+                If(curStageOpen,
+                    String.Format(CultureInfo.InvariantCulture, "{0} • REC. LV.{1}  [ENTER]", curStage.ChapterCode, _selectedGameLevel),
+                    String.Format(CultureInfo.InvariantCulture, "LOCKED ({0:N0} QP)", curStage.UnlockCostQP)))
+            DrawFgoMetallicPill(g, _startButtonRect, If(curStageOpen, L("SORTIE", "MULAI"), L("LOCKED", "TERKUNCI")), sortieSub, curStageOpen, dockTitleFont, dockSubFont, centerFmt)
+
+            If _terminalToastTimer > 0.0F AndAlso Not String.IsNullOrEmpty(_terminalToastText) Then
+                Dim tAlpha As Integer = CInt(Math.Round(235.0F * Math.Clamp(_terminalToastTimer / 0.55F, 0.0F, 1.0F)))
+                Dim toastRect As New RectangleF(dockRect.X - 24.0F, dockRect.Y - 34.0F, dockRect.Width + 24.0F, 26.0F)
+                Using tBg As New SolidBrush(Color.FromArgb(tAlpha, 54, 18, 28)),
+                      tPen As New Pen(Color.FromArgb(tAlpha, 255, 138, 128), 1.6F),
+                      tBrush As New SolidBrush(Color.FromArgb(tAlpha, 255, 224, 118))
+                    g.FillRectangle(tBg, toastRect)
+                    g.DrawRectangle(tPen, toastRect.X, toastRect.Y, toastRect.Width, toastRect.Height)
+                    g.DrawString(_terminalToastText, hudBarFont, tBrush, toastRect, centerFmt)
+                End Using
+            End If
+        End Using
+    End Sub
+
+    Private Sub DrawTerminalQuestDifficultyPicker(g As Graphics, vpRect As RectangleF)
+        Dim st As StageTheme = GetCurrentStage()
+        Dim isId As Boolean = IsIndonesian()
+        Dim lbIdx As Integer = GetLostbeltDifficultyIndex()
+
+        Using panelBg As New SolidBrush(Color.FromArgb(215, 12, 24, 48)),
+              panelPen As New Pen(Color.FromArgb(230, 145, 195, 245), 1.8F),
+              headerBg As New LinearGradientBrush(New RectangleF(vpRect.X + 8.0F, vpRect.Y + 6.0F, vpRect.Width - 16.0F, 50.0F), Color.FromArgb(236, 232, 240, 252), Color.FromArgb(215, 165, 195, 232), LinearGradientMode.Horizontal),
+              headerPen As New Pen(Color.FromArgb(225, 48, 86, 148), 1.6F),
+              titleFont As New Font("Georgia", 11.2F, FontStyle.Bold),
+              subFont As New Font("Segoe UI", 7.3F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 7.8F, FontStyle.Bold),
+              recHdrFont As New Font("Segoe UI", 6.4F, FontStyle.Bold),
+              lvFont As New Font("Segoe UI", 11.0F, FontStyle.Bold),
+              rankFont As New Font("Segoe UI", 8.6F, FontStyle.Bold),
+              statFont As New Font("Segoe UI", 7.2F, FontStyle.Bold),
+              tinyFont As New Font("Segoe UI", 6.4F, FontStyle.Bold),
+              navyBrush As New SolidBrush(Color.FromArgb(14, 30, 68)),
+              whiteBrush As New SolidBrush(Color.White),
+              goldBrush As New SolidBrush(Color.FromArgb(255, 224, 92)),
+              brownBrush As New SolidBrush(Color.FromArgb(92, 62, 24)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              leftFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center},
+              rightFmt As New StringFormat() With {.Alignment = StringAlignment.Far, .LineAlignment = StringAlignment.Center}
+
+            g.FillRectangle(panelBg, vpRect)
+            g.DrawRectangle(panelPen, vpRect.X, vpRect.Y, vpRect.Width, vpRect.Height)
+
+            Dim hdrRect As New RectangleF(vpRect.X + 8.0F, vpRect.Y + 6.0F, vpRect.Width - 16.0F, 50.0F)
+            g.FillRectangle(headerBg, hdrRect)
+            g.DrawRectangle(headerPen, hdrRect.X, hdrRect.Y, hdrRect.Width, hdrRect.Height)
+
+            _terminalQuestBackRect = New RectangleF(hdrRect.X + 8.0F, hdrRect.Y + 9.0F, 92.0F, 32.0F)
+            DrawFgoMetallicPill(g, _terminalQuestBackRect, L("◀ BACK", "◀ KEMBALI"), "", False, btnFont, btnFont, centerFmt)
+
+            Dim hdrTitleRect As New RectangleF(_terminalQuestBackRect.Right + 10.0F, hdrRect.Y + 4.0F, hdrRect.Right - _terminalQuestBackRect.Right - 18.0F, 24.0F)
+            Dim hdrSubRect As New RectangleF(_terminalQuestBackRect.Right + 10.0F, hdrRect.Y + 27.0F, hdrRect.Right - _terminalQuestBackRect.Right - 18.0F, 18.0F)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0}: {1} — {2}", st.ChapterCode, st.Name, L("QUEST LEVEL (10–120)", "LEVEL QUEST (10–120)")), titleFont, navyBrush, hdrTitleRect, leftFmt)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0}: {1}  •  {2}", L("King", "Raja"), st.LostbeltKingName, L("Click to pick • Click active for Duo Select", "Klik untuk pilih • Klik lagi ke Pilih Tim")), subFont, navyBrush, hdrSubRect, leftFmt)
+
+            Dim cols As Integer = 2
+            Dim rows As Integer = 6
+            Dim padX As Single = 10.0F
+            Dim gapX As Single = 10.0F
+            Dim padTop As Single = 62.0F
+            Dim padBottom As Single = 8.0F
+            Dim gapY As Single = 5.0F
+            Dim cardW As Single = (vpRect.Width - padX * 2.0F - gapX) / CSng(cols)
+            Dim cardH As Single = (vpRect.Height - padTop - padBottom - gapY * CSng(rows - 1)) / CSng(rows)
+
+            For qIdx As Integer = 0 To GameKeys.QuestDifficultyTiers.Length - 1
+                Dim tier As QuestDifficultyTier = GameKeys.QuestDifficultyTiers(qIdx)
+                Dim col As Integer = qIdx Mod cols
+                Dim row As Integer = qIdx \ cols
+                Dim cx As Single = vpRect.X + padX + CSng(col) * (cardW + gapX)
+                Dim cy As Single = vpRect.Y + padTop + CSng(row) * (cardH + gapY)
+                Dim cRect As New RectangleF(cx, cy, cardW, cardH)
+                _terminalQuestCardRects(qIdx) = cRect
+
+                Dim isSel As Boolean = (_selectedGameLevel = tier.Level)
+                Dim isHov As Boolean = cRect.Contains(_mousePos)
+                Dim isClearedTier As Boolean = (_highScore.HighestLevelCleared >= tier.Level)
+                Dim rankName As String = If(isId, tier.RankId, tier.RankEn)
+                Dim hpMult As Single = (1.0F + CSng(qIdx) * 0.35F) * (1.0F + CSng(lbIdx) * 0.18F)
+                Dim dmgMult As Single = (1.0F + CSng(qIdx) * 0.22F) * (1.0F + CSng(lbIdx) * 0.10F)
+                Dim qpBonusPct As Integer = qIdx * 20
+
+                Dim topParchCol As Color = If(tier.IsGrailTier, Color.FromArgb(255, 255, 245, 206), Color.FromArgb(252, 252, 246, 228))
+                Dim botParchCol As Color = If(tier.IsGrailTier, Color.FromArgb(255, 236, 198, 114), Color.FromArgb(252, 229, 214, 174))
+                Dim borderCol As Color = If(isSel, Color.FromArgb(255, 255, 216, 72), If(isHov, Color.White, If(tier.IsGrailTier, Color.FromArgb(240, 195, 128, 32), Color.FromArgb(220, 62, 84, 128))))
+
+                Using plateGrad As New LinearGradientBrush(cRect, topParchCol, botParchCol, LinearGradientMode.Vertical),
+                      outerPen As New Pen(Color.FromArgb(225, 16, 26, 52), 2.8F),
+                      rimPen As New Pen(borderCol, If(isSel OrElse isHov, 2.3F, 1.5F))
+                    g.FillRectangle(plateGrad, cRect)
+                    g.DrawRectangle(outerPen, cRect.X, cRect.Y, cRect.Width, cRect.Height)
+                    g.DrawRectangle(rimPen, cRect.X, cRect.Y, cRect.Width, cRect.Height)
+                End Using
+
+                ' Left FGO Recommend Lv. Plaque
+                Dim lvBox As New RectangleF(cRect.X + 5.0F, cRect.Y + 5.0F, 72.0F, cRect.Height - 10.0F)
+                Dim lvTopCol As Color = If(tier.IsGrailTier, Color.FromArgb(245, 112, 26, 44), Color.FromArgb(245, 26, 54, 108))
+                Dim lvBotCol As Color = If(tier.IsGrailTier, Color.FromArgb(245, 64, 14, 28), Color.FromArgb(245, 14, 28, 62))
+                Using lvGrad As New LinearGradientBrush(lvBox, lvTopCol, lvBotCol, LinearGradientMode.Vertical),
+                      lvPen As New Pen(If(tier.IsGrailTier, Color.FromArgb(245, 255, 212, 92), Color.FromArgb(225, 125, 178, 235)), 1.3F)
+                    g.FillRectangle(lvGrad, lvBox)
+                    g.DrawRectangle(lvPen, lvBox.X, lvBox.Y, lvBox.Width, lvBox.Height)
+                End Using
+                g.DrawString("Recommend", recHdrFont, goldBrush, New RectangleF(lvBox.X, lvBox.Y + 4.0F, lvBox.Width, 14.0F), centerFmt)
+                g.DrawString(String.Format(CultureInfo.InvariantCulture, "Lv.{0}", tier.Level), lvFont, whiteBrush, New RectangleF(lvBox.X, lvBox.Y + 17.0F, lvBox.Width, lvBox.Height - 20.0F), centerFmt)
+
+                ' Right Quest Details (3 crisp lines)
+                Dim infoX As Single = lvBox.Right + 8.0F
+                Dim infoW As Single = cRect.Right - infoX - 8.0F
+                Dim row1Rect As New RectangleF(infoX, cRect.Y + 4.0F, infoW, 18.0F)
+                Dim row2Rect As New RectangleF(infoX, cRect.Y + (cRect.Height - 18.0F) * 0.5F, infoW, 18.0F)
+                Dim row3Rect As New RectangleF(infoX, cRect.Bottom - 22.0F, infoW, 18.0F)
+
+                g.DrawString(rankName, rankFont, navyBrush, row1Rect, leftFmt)
+                Using starBrush As New SolidBrush(If(tier.IsGrailTier, Color.FromArgb(165, 32, 42), Color.FromArgb(172, 110, 12)))
+                    g.DrawString(tier.StarsLabel, statFont, starBrush, row1Rect, rightFmt)
+                End Using
+
+                g.DrawString(String.Format(CultureInfo.InvariantCulture, "HP {0:0.00}x", hpMult), statFont, brownBrush, row2Rect, leftFmt)
+                If qpBonusPct > 0 Then
+                    Dim qpBadgeRect As New RectangleF(row2Rect.Right - 64.0F, row2Rect.Y + 1.0F, 64.0F, 16.0F)
+                    Using qpBg As New SolidBrush(Color.FromArgb(235, 206, 142, 22)),
+                          qpPen As New Pen(Color.FromArgb(220, 110, 68, 12), 1.1F)
+                        g.FillRectangle(qpBg, qpBadgeRect)
+                        g.DrawRectangle(qpPen, qpBadgeRect.X, qpBadgeRect.Y, qpBadgeRect.Width, qpBadgeRect.Height)
+                        g.DrawString(String.Format(CultureInfo.InvariantCulture, "+{0}% QP", qpBonusPct), tinyFont, navyBrush, qpBadgeRect, centerFmt)
+                    End Using
+                Else
+                    g.DrawString(L("Standard QP", "QP Standar"), tinyFont, brownBrush, row2Rect, rightFmt)
+                End If
+
+                g.DrawString(String.Format(CultureInfo.InvariantCulture, "DMG {0:0.00}x", dmgMult), statFont, brownBrush, row3Rect, leftFmt)
+                If isClearedTier Then
+                    Dim clrTag As New RectangleF(row3Rect.Right - 58.0F, row3Rect.Y + 1.0F, 58.0F, 16.0F)
+                    Using clrGrad As New LinearGradientBrush(clrTag, Color.FromArgb(245, 240, 248, 255), Color.FromArgb(245, 175, 204, 236), LinearGradientMode.Vertical),
+                          clrPen As New Pen(Color.FromArgb(230, 32, 62, 118), 1.2F)
+                        g.FillRectangle(clrGrad, clrTag)
+                        g.DrawRectangle(clrPen, clrTag.X, clrTag.Y, clrTag.Width, clrTag.Height)
+                        g.DrawString("-CLEAR-", tinyFont, navyBrush, clrTag, centerFmt)
+                    End Using
+                End If
+
+                If isSel Then
+                    Dim pickTag As New RectangleF(cRect.Right - 54.0F, cRect.Y - 4.0F, 50.0F, 14.0F)
+                    Using pickBg As New SolidBrush(Color.FromArgb(255, 224, 62)),
+                          pickPen As New Pen(Color.FromArgb(24, 34, 58), 1.3F)
+                        g.FillRectangle(pickBg, pickTag)
+                        g.DrawRectangle(pickPen, pickTag.X, pickTag.Y, pickTag.Width, pickTag.Height)
+                        g.DrawString("NEXT ▼", tinyFont, navyBrush, pickTag, centerFmt)
+                    End Using
+                End If
+            Next
         End Using
     End Sub
 
     Private Sub DrawHelpModal(g As Graphics)
         Dim w As Single = CSng(ClientSize.Width)
         Dim h As Single = CSng(ClientSize.Height)
-        Dim panelW As Single = Math.Min(580.0F, w - 48.0F)
-        Dim panelH As Single = 418.0F
+        Dim panelW As Single = Math.Min(610.0F, w - 40.0F)
+        Dim panelH As Single = Math.Min(476.0F, h - 28.0F)
         Dim panelRect As New RectangleF((w - panelW) * 0.5F, (h - panelH) * 0.5F, panelW, panelH)
 
         Using dimBrush As New SolidBrush(Color.FromArgb(165, 6, 12, 24)),
               panelGrad As New LinearGradientBrush(panelRect, Color.FromArgb(246, 22, 60, 118), Color.FromArgb(248, 12, 28, 62), LinearGradientMode.Vertical),
               borderPen As New Pen(Color.FromArgb(245, 236, 198, 76), 2.4F),
-              titleFont As New Font("Segoe UI", 15.5F, FontStyle.Bold),
-              rowFont As New Font("Segoe UI", 9.4F, FontStyle.Bold),
-              descFont As New Font("Segoe UI", 9.0F, FontStyle.Regular),
+              titleFont As New Font("Segoe UI", 15.0F, FontStyle.Bold),
+              rowFont As New Font("Segoe UI", 9.0F, FontStyle.Bold),
+              descFont As New Font("Segoe UI", 8.8F, FontStyle.Regular),
               btnFont As New Font("Segoe UI", 10.0F, FontStyle.Bold),
               goldBrush As New SolidBrush(Color.FromArgb(255, 222, 86)),
               cyanBrush As New SolidBrush(Color.FromArgb(145, 232, 255)),
@@ -2000,22 +2227,24 @@ Partial Public Class Form1
                 (L("WASD / Arrows", "WASD / Panah"), L("Move your Servant (auto-attacks nearby enemies)", "Gerakkan Servant di arena (otomatis menyerang musuh)")),
                 ("SPACE", L("Quick Dash toward movement direction (brief i-frames)", "Dash cepat ke arah gerak (kebal sesaat saat melesat)")),
                 (L("E / Right Click", "E / Klik Kanan"), L("Unleash Noble Phantasm when NP Gauge hits 100%", "Aktifkan Noble Phantasm saat NP Gauge penuh 100%")),
+                (L("F  (Battle / Pause)", "F  (Laga / Jeda)"), L("Toggle Aim Mode: AUTO vs CURSOR (manual mouse aim)", "Ubah Mode Bidik: OTOMATIS vs KURSOR (arah mouse)")),
+                ("TAB (Pause / LvUp)", L("Open Noble Phantasm Evolution Recipe Guide", "Buka Panduan Resep Evolusi Noble Phantasm")),
                 ("1 / 2 / 3 (Level Up)", L("Pick weapon/passive upgrade; [S] Shuffle, [X] Skip", "Pilih upgrade senjata/pasif; [S] Shuffle, [X] Skip")),
-                (L("H  (Main Menu)", "H  (Menu Utama)"), L("Open Chaldea QP Shop for permanent upgrades", "Buka Toko QP Chaldea untuk upgrade permanen")),
-                ("P  (Main Menu)", L("Open Master Profile & switch Master Gender", "Buka Profil Master & ubah Gender Master")),
+                (L("H / P  (Main Menu)", "H / P  (Menu Utama)"), L("Chaldea QP Shop / Master Profile, Run History & Mute", "Toko QP Chaldea / Profil Master, Riwayat & Mute")),
                 ("J / G  (Main Menu)", L("Open Master Missions / Spirit Origin Codex", "Buka Misi Master / Spirit Origin Codex")),
-                ("C / Tab / Q & E", L("Open Servant Select / Switch Mode / Switch Stage", "Buka Pilih Servant / Ganti Mode / Ganti Arena")),
-                ("P / Esc | L | U | F11", L("Pause | Language EN/ID | Mute | Fullscreen", "Jeda | Bahasa EN/ID | Bisu | Layar Penuh"))
+                ("C / Tab / Q & E", L("Servant Select / Endless / Switch Lostbelt + Rec.Lv", "Pilih Servant / Tak Terbatas / Ganti Lostbelt & Lv")),
+                ("P / Esc | L | U | F11", L("Pause | Language EN/ID | Mute All | Fullscreen", "Jeda | Bahasa EN/ID | Bisu Total | Layar Penuh"))
             }
 
-            Dim ly As Single = panelRect.Y + 62.0F
+            Dim ly As Single = panelRect.Y + 54.0F
+            Dim rowStep As Single = (panelRect.Bottom - 62.0F - ly) / CSng(lines.Length)
             For Each pair As (String, String) In lines
-                g.DrawString(pair.Item1, rowFont, cyanBrush, panelRect.X + 24.0F, ly)
-                g.DrawString(pair.Item2, descFont, whiteBrush, panelRect.X + 180.0F, ly)
-                ly += 32.0F
+                g.DrawString(pair.Item1, rowFont, cyanBrush, panelRect.X + 22.0F, ly)
+                g.DrawString(pair.Item2, descFont, whiteBrush, panelRect.X + 178.0F, ly)
+                ly += rowStep
             Next
 
-            _terminalHelpCloseRect = New RectangleF(w * 0.5F - 88.0F, panelRect.Bottom - 54.0F, 176.0F, 36.0F)
+            _terminalHelpCloseRect = New RectangleF(w * 0.5F - 88.0F, panelRect.Bottom - 50.0F, 176.0F, 34.0F)
             DrawBeveledSilverButton(g, _terminalHelpCloseRect, L("CLOSE  [ESC]", "TUTUP  [ESC]"), True, btnFont, centerFmt)
         End Using
     End Sub
@@ -2069,10 +2298,25 @@ Partial Public Class Form1
             _playerSelectBackRect = New RectangleF(16.0F, 9.0F, 128.0F, 32.0F)
             DrawFgoMetallicPill(g, _playerSelectBackRect, L("◀ BACK  [ESC]", "◀ KEMBALI  [ESC]"), "", False, smallFont, smallFont, centerFmt)
 
-            Dim modeSummary As String = If(_playMode = PlayMode.EndlessMode,
-                String.Format(CultureInfo.InvariantCulture, "{0} • {1} • {2:N0} QP", L("ENDLESS", "TAK TERBATAS"), stage.Name, _highScore.TotalQP),
-                String.Format(CultureInfo.InvariantCulture, "LV.{0} ({1:0.00}x) • {2} • {3:N0} QP", _selectedGameLevel, GetDifficultyHpMultiplier(), stage.Name, _highScore.TotalQP))
-            g.DrawString(modeSummary, statFont, navyBrush, 156.0F, 17.0F)
+            _playerSelectLevelPrevRect = RectangleF.Empty
+            _playerSelectLevelNextRect = RectangleF.Empty
+            If _playMode = PlayMode.EndlessMode Then
+                Dim modeSummary As String = String.Format(CultureInfo.InvariantCulture, "{0} • {1} • {2:N0} QP", L("ENDLESS", "TAK TERBATAS"), stage.Name, _highScore.TotalQP)
+                g.DrawString(modeSummary, statFont, navyBrush, 156.0F, 17.0F)
+            Else
+                _playerSelectLevelPrevRect = New RectangleF(154.0F, 11.0F, 24.0F, 28.0F)
+                _playerSelectLevelNextRect = New RectangleF(320.0F, 11.0F, 24.0F, 28.0F)
+                DrawInteractiveButton(g, _playerSelectLevelPrevRect, "◀", Color.FromArgb(34, 72, 134), smallFont, centerFmt)
+                Dim lvBadgeRect As New RectangleF(182.0F, 11.0F, 134.0F, 28.0F)
+                Using lvBadgeBg As New SolidBrush(Color.FromArgb(245, 252, 244, 212)),
+                      lvBadgePen As New Pen(Color.FromArgb(220, 42, 72, 132), 1.4F)
+                    g.FillRectangle(lvBadgeBg, lvBadgeRect)
+                    g.DrawRectangle(lvBadgePen, lvBadgeRect.X, lvBadgeRect.Y, lvBadgeRect.Width, lvBadgeRect.Height)
+                    g.DrawString(String.Format(CultureInfo.InvariantCulture, "REC. LV.{0} ({1:0.00}x)", _selectedGameLevel, GetDifficultyHpMultiplier()), smallFont, navyBrush, lvBadgeRect, centerFmt)
+                End Using
+                DrawInteractiveButton(g, _playerSelectLevelNextRect, "▶", Color.FromArgb(34, 72, 134), smallFont, centerFmt)
+                g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0} • {1:N0} QP", stage.Name, _highScore.TotalQP), statFont, navyBrush, 352.0F, 17.0F)
+            End If
 
             Dim psTitleRect As New RectangleF(w - 392.0F, 3.0F, 278.0F, 26.0F)
             g.DrawString(L("MASTER & SERVANT SELECT", "PILIH MASTER & SERVANT"), screenTitleFont, navyBrush, New RectangleF(psTitleRect.X + 1.5F, psTitleRect.Y + 1.5F, psTitleRect.Width, psTitleRect.Height), rightFmt)
@@ -2992,7 +3236,11 @@ Partial Public Class Form1
             g.InterpolationMode = prevInterp
 
             Dim recHeaderY As Single = servantCardRect.Bottom + 10.0F
-            g.DrawString(L("CHALDEA SERVICE RECORD", "CATATAN DINAS CHALDEA"), secFont, cyanBrush, rightX, recHeaderY)
+            _profileTabHistoryRect = New RectangleF(rightX + rightW - 88.0F, recHeaderY - 2.0F, 88.0F, 19.0F)
+            _profileTabStatsRect = New RectangleF(_profileTabHistoryRect.X - 84.0F, recHeaderY - 2.0F, 78.0F, 19.0F)
+            g.DrawString(If(_profileRecordTabIndex = 1, L("RECENT RUNS", "RIWAYAT RUN"), L("SERVICE RECORD", "CATATAN DINAS")), secFont, cyanBrush, rightX, recHeaderY)
+            DrawInteractiveButton(g, _profileTabStatsRect, L("STATS", "STAT"), If(_profileRecordTabIndex = 0, Color.FromArgb(46, 118, 198), Color.FromArgb(42, 50, 76)), tinyFont, centerFmt)
+            DrawInteractiveButton(g, _profileTabHistoryRect, L("HISTORY", "RIWAYAT"), If(_profileRecordTabIndex = 1, Color.FromArgb(46, 118, 198), Color.FromArgb(42, 50, 76)), tinyFont, centerFmt)
 
             Dim audioBlockH As Single = 92.0F
             Dim recCardRect As New RectangleF(rightX, recHeaderY + 20.0F, rightW, Math.Max(118.0F, cardY + cardH - (recHeaderY + 20.0F) - audioBlockH))
@@ -3001,26 +3249,49 @@ Partial Public Class Form1
                 g.FillRectangle(rBg, recCardRect)
                 g.DrawRectangle(rPen, recCardRect.X, recCardRect.Y, recCardRect.Width, recCardRect.Height)
 
-                Dim rows As (String, String)() = {
-                    (L("Master-Servant Duos", "Pasangan Master-Servant"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", unlockedDuos, GameKeys.AllMasterServantPairs.Length)),
-                    (L("Max Clear Level", "Level Tertinggi"), String.Format(CultureInfo.InvariantCulture, "Lv.{0}", Math.Max(1, _highScore.HighestLevelCleared))),
-                    (L("Total QP", "Total QP"), String.Format(CultureInfo.InvariantCulture, "{0:N0} QP", _highScore.TotalQP)),
-                    (L("Best Score", "Skor Terbaik"), String.Format(CultureInfo.InvariantCulture, "{0:N0}", _highScore.BestScore)),
-                    (L("Lifetime Enemies Defeated", "Total Musuh Dikalahkan"), String.Format(CultureInfo.InvariantCulture, "{0:N0}", _highScore.TotalKillsLifetime)),
-                    (L("Spirit Origins Discovered", "Spirit Origin Ditemukan"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", unlockedOrigins, totalOrigins)),
-                    (L("Master Missions", "Misi Master"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", completedMissions, GameKeys.AllMissions.Length))
-                }
+                If _profileRecordTabIndex = 1 Then
+                    If _highScore.RecentRuns.Count = 0 Then
+                        g.DrawString(L("No runs recorded yet. Complete or finish a run!", "Belum ada riwayat run. Selesaikan 1 permainan!"),
+                            statLblFont, mutedBrush, recCardRect, centerFmt)
+                    Else
+                        Dim visibleCount As Integer = Math.Min(6, _highScore.RecentRuns.Count)
+                        Dim ry As Single = recCardRect.Y + 6.0F
+                        Dim rowStep As Single = (recCardRect.Height - 10.0F) / CSng(visibleCount)
+                        For rIdx As Integer = 0 To visibleCount - 1
+                            Dim runItem As RunHistoryEntry = _highScore.RecentRuns(rIdx)
+                            Dim rm As Integer = runItem.DurationSeconds \ 60
+                            Dim rs As Integer = runItem.DurationSeconds Mod 60
+                            Dim leftInfo As String = String.Format(CultureInfo.InvariantCulture, "[{0}] {1} • {2}",
+                                If(runItem.Victory, "WIN", "KO"), runItem.StageCode, TruncateLabel(runItem.PairName, 16))
+                            Dim rightInfo As String = String.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00} • {2:N0}k • ★{3}",
+                                rm, rs, runItem.Kills, runItem.Evolutions)
+                            g.DrawString(leftInfo, tinyFont, If(runItem.Victory, goldBrush, mutedBrush), New RectangleF(recCardRect.X + 10.0F, ry, recCardRect.Width * 0.56F, rowStep), leftFmt)
+                            g.DrawString(rightInfo, tinyFont, cyanBrush, New RectangleF(recCardRect.X + 10.0F, ry, recCardRect.Width - 20.0F, rowStep), rightFmt)
+                            ry += rowStep
+                        Next
+                    End If
+                Else
+                    Dim rows As (String, String)() = {
+                        (L("Master-Servant Duos", "Pasangan Master-Servant"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", unlockedDuos, GameKeys.AllMasterServantPairs.Length)),
+                        (L("Lostbelts Cleared", "Lostbelt Selesai"), String.Format(CultureInfo.InvariantCulture, "{0} / 7", ScoreManager.GetClearedLostbeltCount(_highScore))),
+                        (L("Total QP", "Total QP"), String.Format(CultureInfo.InvariantCulture, "{0:N0} QP", _highScore.TotalQP)),
+                        (L("Best Score", "Skor Terbaik"), String.Format(CultureInfo.InvariantCulture, "{0:N0}", _highScore.BestScore)),
+                        (L("Lifetime Enemies Defeated", "Total Musuh Dikalahkan"), String.Format(CultureInfo.InvariantCulture, "{0:N0}", _highScore.TotalKillsLifetime)),
+                        (L("Spirit Origins Discovered", "Spirit Origin Ditemukan"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", unlockedOrigins, totalOrigins)),
+                        (L("Master Missions", "Misi Master"), String.Format(CultureInfo.InvariantCulture, "{0} / {1}", completedMissions, GameKeys.AllMissions.Length))
+                    }
 
-                Dim ry As Single = recCardRect.Y + 6.0F
-                Dim rowStep As Single = Math.Min(24.0F, (recCardRect.Height - 10.0F) / CSng(rows.Length))
-                For Each pair As (String, String) In rows
-                    g.DrawString(pair.Item1, statLblFont, mutedBrush, New RectangleF(recCardRect.X + 12.0F, ry, recCardRect.Width - 110.0F, rowStep), leftFmt)
-                    g.DrawString(pair.Item2, statValFont, goldBrush, New RectangleF(recCardRect.X + 12.0F, ry, recCardRect.Width - 24.0F, rowStep), rightFmt)
-                    ry += rowStep
-                Next
+                    Dim ry As Single = recCardRect.Y + 6.0F
+                    Dim rowStep As Single = Math.Min(24.0F, (recCardRect.Height - 10.0F) / CSng(rows.Length))
+                    For Each pair As (String, String) In rows
+                        g.DrawString(pair.Item1, statLblFont, mutedBrush, New RectangleF(recCardRect.X + 12.0F, ry, recCardRect.Width - 110.0F, rowStep), leftFmt)
+                        g.DrawString(pair.Item2, statValFont, goldBrush, New RectangleF(recCardRect.X + 12.0F, ry, recCardRect.Width - 24.0F, rowStep), rightFmt)
+                        ry += rowStep
+                    Next
+                End If
             End Using
 
-            ' Audio Settings Sliders (BGM & SFX)
+            ' Audio Settings Sliders (BGM & SFX with clickable per-channel mute icons)
             Dim audioHdrY As Single = recCardRect.Bottom + 8.0F
             g.DrawString(L("AUDIO SETTINGS", "PENGATURAN AUDIO"), secFont, cyanBrush, rightX, audioHdrY)
             Dim audioRect As New RectangleF(rightX, audioHdrY + 20.0F, rightW, Math.Max(58.0F, (cardY + cardH) - (audioHdrY + 20.0F)))
@@ -3028,12 +3299,12 @@ Partial Public Class Form1
                   aPen As New Pen(Color.FromArgb(185, 130, 165, 215), 1.4F)
                 g.FillRectangle(aBg, audioRect)
                 g.DrawRectangle(aPen, audioRect.X, audioRect.Y, audioRect.Width, audioRect.Height)
-                Dim sliderX As Single = audioRect.X + 68.0F
-                Dim sliderW As Single = Math.Max(80.0F, audioRect.Width - 126.0F)
+                Dim sliderX As Single = audioRect.X + 74.0F
+                Dim sliderW As Single = Math.Max(70.0F, audioRect.Width - 130.0F)
                 _bgmSliderRect = New RectangleF(sliderX, audioRect.Y + 8.0F, sliderW, 20.0F)
                 _sfxSliderRect = New RectangleF(sliderX, audioRect.Y + 34.0F, sliderW, 20.0F)
-                DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), statValFont)
-                DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), statValFont)
+                DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), statValFont, _highScore.BgmMuted, _bgmMuteIconRect)
+                DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), statValFont, _highScore.SfxMuted, _sfxMuteIconRect)
             End Using
 
             ' Footer
@@ -3099,48 +3370,111 @@ Partial Public Class Form1
         Dim w As Single = CSng(ClientSize.Width)
         Dim h As Single = CSng(ClientSize.Height)
 
-        Dim boxRect As New RectangleF(w * 0.5F - 195.0F, h * 0.5F - 199.0F, 390.0F, 398.0F)
-        _recipeButtonRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 162.0F, 250.0F, 42.0F)
-        _pauseResumeRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 214.0F, 250.0F, 42.0F)
-        _pauseRestartRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 266.0F, 250.0F, 42.0F)
-        _pauseMenuRect = New RectangleF(w * 0.5F - 125.0F, boxRect.Y + 318.0F, 250.0F, 42.0F)
+        Dim boxW As Single = Math.Min(710.0F, w - 36.0F)
+        Dim boxH As Single = Math.Min(438.0F, h - 32.0F)
+        Dim boxRect As New RectangleF((w - boxW) * 0.5F, (h - boxH) * 0.5F, boxW, boxH)
+        Dim leftColW As Single = Math.Min(326.0F, boxW * 0.48F)
+        Dim leftColX As Single = boxRect.X + 20.0F
+        Dim rightColX As Single = leftColX + leftColW + 18.0F
+        Dim rightColW As Single = boxRect.Right - 20.0F - rightColX
+
+        Dim audioBox As New RectangleF(leftColX, boxRect.Y + 56.0F, leftColW, 82.0F)
+        Dim btnY As Single = audioBox.Bottom + 10.0F
+        Dim btnH As Single = 35.0F
+        Dim btnGap As Single = 7.0F
+        _pauseAimModeRect = New RectangleF(leftColX, btnY, leftColW, btnH)
+        _recipeButtonRect = New RectangleF(leftColX, btnY + (btnH + btnGap) * 1.0F, leftColW, btnH)
+        _pauseResumeRect = New RectangleF(leftColX, btnY + (btnH + btnGap) * 2.0F, leftColW, btnH)
+        _pauseRestartRect = New RectangleF(leftColX, btnY + (btnH + btnGap) * 3.0F, leftColW, btnH)
+        _pauseMenuRect = New RectangleF(leftColX, btnY + (btnH + btnGap) * 4.0F, leftColW, btnH)
 
         Using dimBrush As New SolidBrush(Color.FromArgb(185, 8, 10, 18)),
               panelBrush As New SolidBrush(Color.FromArgb(238, 20, 26, 42)),
               audioBoxBrush As New SolidBrush(Color.FromArgb(215, 14, 20, 34)),
               audioBoxPen As New Pen(Color.FromArgb(150, 95, 145, 210), 1.2F),
               borderPen As New Pen(Color.FromArgb(220, 208, 172, 92), 2.0F),
-              titleFont As New Font("Segoe UI", 22.0F, FontStyle.Bold),
-              lblFont As New Font("Segoe UI", 8.8F, FontStyle.Bold),
-              btnFont As New Font("Segoe UI", 10.4F, FontStyle.Bold),
+              titleFont As New Font("Segoe UI", 20.0F, FontStyle.Bold),
+              lblFont As New Font("Segoe UI", 8.5F, FontStyle.Bold),
+              statLblFont As New Font("Segoe UI", 8.6F, FontStyle.Regular),
+              statValFont As New Font("Segoe UI", 9.0F, FontStyle.Bold),
+              btnFont As New Font("Segoe UI", 9.8F, FontStyle.Bold),
               whiteBrush As New SolidBrush(Color.White),
               cyanBrush As New SolidBrush(Color.FromArgb(128, 224, 255)),
-              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+              goldBrush As New SolidBrush(Color.FromArgb(255, 222, 86)),
+              mutedBrush As New SolidBrush(Color.FromArgb(182, 198, 224)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              leftFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center},
+              rightFmt As New StringFormat() With {.Alignment = StringAlignment.Far, .LineAlignment = StringAlignment.Center}
 
             g.FillRectangle(dimBrush, ClientRectangle)
 
             g.FillRectangle(panelBrush, boxRect)
             g.DrawRectangle(borderPen, boxRect.X, boxRect.Y, boxRect.Width, boxRect.Height)
-            g.DrawString(L("PAUSED", "JEDA"), titleFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 10.0F, boxRect.Width, 44.0F), centerFmt)
+            g.DrawString(L("PAUSED", "JEDA"), titleFont, whiteBrush, New RectangleF(boxRect.X, boxRect.Y + 8.0F, boxRect.Width, 40.0F), centerFmt)
 
-            Dim audioBox As New RectangleF(boxRect.X + 22.0F, boxRect.Y + 60.0F, boxRect.Width - 44.0F, 88.0F)
+            ' Left Column: Audio Sliders + Aim/Recipe/Action buttons
             g.FillRectangle(audioBoxBrush, audioBox)
             g.DrawRectangle(audioBoxPen, audioBox.X, audioBox.Y, audioBox.Width, audioBox.Height)
-            g.DrawString(L("AUDIO", "AUDIO"), lblFont, cyanBrush, audioBox.X + 10.0F, audioBox.Y + 6.0F)
+            g.DrawString(L("AUDIO (Click speaker icon to mute)", "AUDIO (Klik ikon speaker untuk mute)"), lblFont, cyanBrush, audioBox.X + 10.0F, audioBox.Y + 5.0F)
 
-            Dim sliderX As Single = audioBox.X + 66.0F
-            Dim sliderW As Single = audioBox.Width - 124.0F
-            _bgmSliderRect = New RectangleF(sliderX, audioBox.Y + 26.0F, sliderW, 22.0F)
-            _sfxSliderRect = New RectangleF(sliderX, audioBox.Y + 56.0F, sliderW, 22.0F)
-            DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), lblFont)
-            DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), lblFont)
+            Dim sliderX As Single = audioBox.X + 74.0F
+            Dim sliderW As Single = audioBox.Width - 128.0F
+            _bgmSliderRect = New RectangleF(sliderX, audioBox.Y + 25.0F, sliderW, 22.0F)
+            _sfxSliderRect = New RectangleF(sliderX, audioBox.Y + 52.0F, sliderW, 22.0F)
+            DrawVolumeSlider(g, "BGM", _bgmSliderRect, _highScore.BgmVolume, Color.FromArgb(88, 198, 255), lblFont, _highScore.BgmMuted, _bgmMuteIconRect)
+            DrawVolumeSlider(g, "SFX", _sfxSliderRect, _highScore.SfxVolume, Color.FromArgb(255, 208, 86), lblFont, _highScore.SfxMuted, _sfxMuteIconRect)
 
+            Dim aimBtnLabel As String = If(_useCursorAim, L("AIM MODE: CURSOR  [F]", "MODE BIDIK: KURSOR  [F]"), L("AIM MODE: AUTO  [F]", "MODE BIDIK: OTOMATIS  [F]"))
+            DrawInteractiveButton(g, _pauseAimModeRect, aimBtnLabel, If(_useCursorAim, Color.FromArgb(46, 134, 168), Color.FromArgb(48, 84, 148)), btnFont, centerFmt)
             DrawInteractiveButton(g, _recipeButtonRect, L("RECIPES  [TAB]", "RESEP EVOLUSI  [TAB]"), Color.FromArgb(172, 124, 28), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseResumeRect, L("RESUME  [P / ESC]", "LANJUT  [P / ESC]"), Color.FromArgb(52, 130, 215), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseRestartRect, L("RESTART  [R]", "MAIN LAGI  [R]"), Color.FromArgb(165, 65, 82), btnFont, centerFmt)
             DrawInteractiveButton(g, _pauseMenuRect, L("MAIN MENU  [M]", "MENU UTAMA  [M]"), Color.FromArgb(72, 82, 112), btnFont, centerFmt)
-            DrawMuteButton(g, New RectangleF(boxRect.Right - 98.0F, boxRect.Y + 12.0F, 38.0F, 34.0F))
-            DrawLanguageButton(g, New RectangleF(boxRect.Right - 54.0F, boxRect.Y + 12.0F, 42.0F, 34.0F))
+
+            ' Right Column: Live Combat Stats Summary
+            Dim statsBox As New RectangleF(rightColX, boxRect.Y + 56.0F, rightColW, boxRect.Bottom - 20.0F - (boxRect.Y + 56.0F))
+            g.FillRectangle(audioBoxBrush, statsBox)
+            g.DrawRectangle(audioBoxPen, statsBox.X, statsBox.Y, statsBox.Width, statsBox.Height)
+
+            Dim pairSpec As MasterServantPairSpec = GetCurrentPair()
+            g.DrawString(L("LIVE COMBAT STATS", "STATISTIK TEMPUR AKTIF"), lblFont, goldBrush, statsBox.X + 12.0F, statsBox.Y + 8.0F)
+            g.DrawString(String.Format(CultureInfo.InvariantCulture, "{0} + {1}",
+                GameKeys.GetPairMasterDisplayName(pairSpec, _highScore.MasterGender).Split(" "c)(0), pairSpec.ServantName),
+                lblFont, cyanBrush, statsBox.X + 12.0F, statsBox.Y + 26.0F)
+
+            Dim dmgBonusPct As Integer = CInt(Math.Round((GetDamageMultiplier() - 1.0F) * 100.0F))
+            Dim spdVal As Integer = CInt(Math.Round(GetMoveSpeed()))
+            Dim areaPct As Integer = CInt(Math.Round((GetAreaMultiplier() - 1.0F) * 100.0F))
+            Dim cdPct As Integer = CInt(Math.Round((1.0F - GetCooldownMultiplier()) * 100.0F))
+            Dim critPct As Integer = CInt(Math.Round(GetCritChanceTotal() * 100.0F))
+            Dim bossDmgPct As Integer = CInt(Math.Round(GetBossDamageBonusTotal() * 100.0F))
+            Dim npGainPct As Integer = CInt(Math.Round(GetNpGainMultiplierTotal() * 100.0F))
+            Dim magPx As Integer = CInt(Math.Round(_player.MagnetRadius))
+
+            Dim liveRows As (String, String)() = {
+                ("HP", String.Format(CultureInfo.InvariantCulture, "{0} / {1}", _player.HP, _player.MaxHP)),
+                (L("ATK Bonus", "Bonus ATK"), String.Format(CultureInfo.InvariantCulture, "+{0}%", dmgBonusPct)),
+                (L("Move Speed", "Kecepatan"), String.Format(CultureInfo.InvariantCulture, "{0} px/s", spdVal)),
+                (L("Area Size", "Luas Area"), String.Format(CultureInfo.InvariantCulture, "+{0}%", areaPct)),
+                (L("Cooldown Reduction", "Kurangi Cooldown"), String.Format(CultureInfo.InvariantCulture, "-{0}%", cdPct)),
+                (L("Crit Chance", "Peluang Krit"), String.Format(CultureInfo.InvariantCulture, "{0}%", critPct)),
+                (L("Boss Damage", "Damage Boss"), String.Format(CultureInfo.InvariantCulture, "+{0}%", bossDmgPct)),
+                (L("NP Gain Rate", "Laju Isi NP"), String.Format(CultureInfo.InvariantCulture, "{0}%", npGainPct)),
+                (L("Magnet Radius", "Radius Magnet"), String.Format(CultureInfo.InvariantCulture, "{0} px", magPx)),
+                (L("Guts / Revives", "Guts / Bangkit"), String.Format(CultureInfo.InvariantCulture, "{0}", _player.GutsRemaining)),
+                (L("Weapon Evolutions", "Evolusi Senjata"), String.Format(CultureInfo.InvariantCulture, "{0} / 5", _player.Evolutions.Count))
+            }
+
+            Dim rowTop As Single = statsBox.Y + 48.0F
+            Dim rowH As Single = (statsBox.Bottom - 10.0F - rowTop) / CSng(liveRows.Length)
+            For Each statPair As (String, String) In liveRows
+                g.DrawString(statPair.Item1, statLblFont, mutedBrush, New RectangleF(statsBox.X + 12.0F, rowTop, statsBox.Width - 110.0F, rowH), leftFmt)
+                g.DrawString(statPair.Item2, statValFont, whiteBrush, New RectangleF(statsBox.X + 12.0F, rowTop, statsBox.Width - 24.0F, rowH), rightFmt)
+                rowTop += rowH
+            Next
+
+            DrawMuteButton(g, New RectangleF(boxRect.Right - 98.0F, boxRect.Y + 10.0F, 38.0F, 34.0F))
+            DrawLanguageButton(g, New RectangleF(boxRect.Right - 54.0F, boxRect.Y + 10.0F, 42.0F, 34.0F))
         End Using
     End Sub
 
@@ -3368,7 +3702,7 @@ Partial Public Class Form1
         Dim secs As Integer = totalSecs Mod 60
         Dim modeLabel As String = If(_playMode = PlayMode.EndlessMode,
             String.Format(CultureInfo.InvariantCulture, "{0} • {1} Lv.{2} ({3:0.0}x)", L("Endless Mode", "Mode Tak Terbatas"), L("Threat", "Ancaman"), GetEndlessThreatLevel(), GetDifficultyHpMultiplier()),
-            String.Format(CultureInfo.InvariantCulture, "{0} Lv.{1} ({2:0.00}x)", L("Level Mode", "Mode Level"), _selectedGameLevel, GetDifficultyHpMultiplier()))
+            String.Format(CultureInfo.InvariantCulture, "{0} Rec. Lv.{1} ({2:0.00}x)", L("Level Mode", "Mode Level"), _selectedGameLevel, GetDifficultyHpMultiplier()))
 
         Using dimBrush As New SolidBrush(Color.FromArgb(205, 14, 8, 16)),
               panelBrush As New SolidBrush(Color.FromArgb(242, 20, 22, 38)),
@@ -3484,7 +3818,7 @@ Partial Public Class Form1
             g.DrawLine(ribbonPen, ribRect.X, ribRect.Bottom, ribRect.Right, ribRect.Bottom)
             Dim titleText As String = If(_playMode = PlayMode.EndlessMode,
                 L("- VICTORY!  ENDLESS CLEAR -", "- MENANG!  TAK TERBATAS SELESAI -"),
-                String.Format(CultureInfo.InvariantCulture, "- VICTORY!  LEVEL {0} CLEAR -", _selectedGameLevel))
+                String.Format(CultureInfo.InvariantCulture, "- VICTORY!  {0} CLEAR (REC. LV.{1}) -", GetCurrentStage().ChapterCode, _selectedGameLevel))
             g.DrawString(titleText, titleFont, goldBrush, ribRect, centerFmt)
 
             If _isNewRecord Then
@@ -3505,21 +3839,32 @@ Partial Public Class Form1
             g.DrawString(String.Format(CultureInfo.InvariantCulture, "+{0:N0} QP EARNED   •   TOTAL QP: {1:N0} QP   •   Evolutions: {2}/5", _lastEarnedQP, _highScore.TotalQP, _player.Evolutions.Count), statFont, goldBrush, New RectangleF(boxRect.X, boxRect.Y + 186.0F, boxRect.Width, 22.0F), centerFmt)
 
             Dim hasNewOrigins As Boolean = (_runNewOrigins.Count > 0)
-            Dim dmgH As Single = If(hasNewOrigins, Math.Min(132.0F, Math.Max(92.0F, boxH - 458.0F)), 164.0F)
+            Dim hasUnlocksBanner As Boolean = (Not String.IsNullOrEmpty(_newlyUnlockedPairMessage) OrElse Not String.IsNullOrEmpty(_newlyUnlockedStageMessage))
+            Dim reservedBot As Single = If(hasUnlocksBanner, 28.0F, 0.0F)
+            Dim dmgH As Single = If(hasNewOrigins, Math.Min(126.0F, Math.Max(82.0F, boxH - 462.0F - reservedBot)), 160.0F)
             DrawDamageBreakdown(g, boxRect.X + 20.0F, boxRect.Y + 214.0F, boxRect.Width - 40.0F, dmgH)
             Dim loadoutY As Single = boxRect.Y + 214.0F + dmgH + 8.0F
             DrawLoadoutPanel(g, w * 0.5F - 88.0F, loadoutY, 0.88F, False)
 
             If hasNewOrigins Then
                 Dim stripY As Single = loadoutY + 54.0F
-                Dim stripH As Single = Math.Min(80.0F, btnY - stripY - 8.0F)
-                If stripH >= 54.0F Then
+                Dim stripH As Single = Math.Min(76.0F, (btnY - reservedBot) - stripY - 6.0F)
+                If stripH >= 52.0F Then
                     DrawObtainedOriginsStrip(g, boxRect.X + 20.0F, stripY, boxRect.Width - 40.0F, stripH)
                 End If
-            ElseIf Not String.IsNullOrEmpty(_newlyUnlockedPairMessage) Then
-                g.DrawString("★ " & L("NEW DUO UNLOCKED: ", "PASANGAN BARU TERBUKA: ") & _newlyUnlockedPairMessage,
-                    statFont, goldBrush, New RectangleF(boxRect.X + 20.0F, btnY - 26.0F, boxRect.Width - 40.0F, 22.0F), centerFmt)
-            Else
+            End If
+
+            If hasUnlocksBanner Then
+                Dim unlockBannerParts As New List(Of String)()
+                If Not String.IsNullOrEmpty(_newlyUnlockedStageMessage) Then
+                    unlockBannerParts.Add(L("LOSTBELT UNLOCKED: ", "LOSTBELT TERBUKA: ") & _newlyUnlockedStageMessage)
+                End If
+                If Not String.IsNullOrEmpty(_newlyUnlockedPairMessage) Then
+                    unlockBannerParts.Add(L("DUO UNLOCKED: ", "TIM TERBUKA: ") & _newlyUnlockedPairMessage)
+                End If
+                g.DrawString("★ " & String.Join("  |  ", unlockBannerParts),
+                    statFont, goldBrush, New RectangleF(boxRect.X + 16.0F, btnY - 26.0F, boxRect.Width - 32.0F, 22.0F), centerFmt)
+            ElseIf Not hasNewOrigins Then
                 Dim claimableMissions As Integer = ScoreManager.GetClaimableMissionCount(_highScore)
                 If claimableMissions > 0 Then
                     g.DrawString(String.Format(CultureInfo.InvariantCulture, "★ {0} {1}", claimableMissions, L("Master Mission reward(s) ready in Terminal!", "hadiah Misi Master siap diklaim di Terminal!")),
@@ -3528,8 +3873,11 @@ Partial Public Class Form1
             End If
 
             If _playMode = PlayMode.LevelMode Then
-                Dim nextLv As Integer = Math.Min(99, _selectedGameLevel + 1)
-                DrawInteractiveButton(g, _nextLevelButtonRect, String.Format(CultureInfo.InvariantCulture, "LEVEL {0}  [N]", nextLv), Color.FromArgb(46, 158, 108), btnFont, centerFmt)
+                Dim nextLv As Integer = NormalizeGameLevel(_selectedGameLevel + GameLevelStep)
+                Dim nextBtnLabel As String = If(_selectedStageIndex < GameKeys.AllStages.Length - 1,
+                    String.Format(CultureInfo.InvariantCulture, "NEXT: LB{0}  [N]", _selectedStageIndex + 2),
+                    String.Format(CultureInfo.InvariantCulture, "REC. LV.{0}  [N]", nextLv))
+                DrawInteractiveButton(g, _nextLevelButtonRect, nextBtnLabel, Color.FromArgb(46, 158, 108), btnFont, centerFmt)
             End If
             DrawInteractiveButton(g, _restartButtonRect, L("RETRY  [R]", "ULANGI  [R]"), Color.FromArgb(46, 138, 218), btnFont, centerFmt)
             DrawInteractiveButton(g, _menuButtonRect, L("MAIN MENU  [M]", "MENU UTAMA  [M]"), Color.FromArgb(68, 86, 128), btnFont, centerFmt)
@@ -3612,6 +3960,107 @@ Partial Public Class Form1
             DrawFallbackPartnerChibi(g, cx + 34.0F, cy + 4.0F, True)
         End If
         g.InterpolationMode = prevInterp
+    End Sub
+
+    Private Sub DrawStoryDialogueOverlay(g As Graphics)
+        If Not _storyDialogueActive OrElse _storyDialogueLines.Count = 0 Then
+            _storyBoxRect = RectangleF.Empty
+            _storySkipRect = RectangleF.Empty
+            Return
+        End If
+
+        Dim idx As Integer = Math.Clamp(_storyDialogueIndex, 0, _storyDialogueLines.Count - 1)
+        Dim line As StoryDialogueLine = _storyDialogueLines(idx)
+        Dim stage As StageTheme = GetCurrentStage()
+        Dim w As Single = CSng(ClientSize.Width)
+        Dim h As Single = CSng(ClientSize.Height)
+
+        Dim panelW As Single = Math.Min(940.0F, w - 40.0F)
+        Dim panelH As Single = 164.0F
+        Dim panelX As Single = (w - panelW) * 0.5F
+        Dim panelY As Single = h - panelH - 18.0F
+        _storyBoxRect = New RectangleF(panelX, panelY, panelW, panelH)
+        _storySkipRect = New RectangleF(_storyBoxRect.Right - 104.0F, _storyBoxRect.Y + 12.0F, 88.0F, 26.0F)
+
+        Using dimBrush As New SolidBrush(Color.FromArgb(132, 6, 10, 22)),
+              panelGrad As New LinearGradientBrush(_storyBoxRect, Color.FromArgb(242, 18, 28, 56), Color.FromArgb(246, 10, 16, 34), LinearGradientMode.Vertical),
+              borderPen As New Pen(Color.FromArgb(242, 232, 192, 82), 2.4F),
+              innerPen As New Pen(Color.FromArgb(110, line.AccentColor), 1.4F),
+              nameBg As New SolidBrush(Color.FromArgb(238, 26, 42, 84)),
+              namePen As New Pen(line.AccentColor, 1.8F),
+              tagBg As New SolidBrush(Color.FromArgb(225, 42, 24, 62)),
+              tagPen As New Pen(stage.AccentColor, 1.3F),
+              speakerFont As New Font("Segoe UI", 11.5F, FontStyle.Bold),
+              tagFont As New Font("Segoe UI", 8.0F, FontStyle.Bold),
+              bodyFont As New Font("Segoe UI", 11.2F, FontStyle.Regular),
+              hintFont As New Font("Segoe UI", 8.6F, FontStyle.Bold),
+              speakerBrush As New SolidBrush(line.AccentColor),
+              whiteBrush As New SolidBrush(Color.FromArgb(245, 248, 255)),
+              goldBrush As New SolidBrush(Color.FromArgb(255, 222, 86)),
+              cyanBrush As New SolidBrush(Color.FromArgb(135, 232, 255)),
+              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center},
+              bodyFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Near},
+              rightFmt As New StringFormat() With {.Alignment = StringAlignment.Far, .LineAlignment = StringAlignment.Center}
+
+            g.FillRectangle(dimBrush, ClientRectangle)
+
+            ' Draw Left (Master + Servant) and Right (Lostbelt King) Riyo Portraits above VN box
+            Dim prevInterp As InterpolationMode = g.InterpolationMode
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic
+            Dim heroOpacity As Single = If(line.IsBossSide, 0.45F, 1.0F)
+            Dim bossOpacity As Single = If(line.IsBossSide, 1.0F, 0.45F)
+            Dim portraitCy As Single = panelY - 46.0F
+
+            Dim mVar As SpriteVariant = If(AssetManager.PlayerMenuVariant, AssetManager.PlayerVariant)
+            Dim sVar As SpriteVariant = If(AssetManager.PartnerMenuVariant, AssetManager.PartnerVariant)
+            If sVar IsNot Nothing Then
+                AssetManager.DrawSpriteVariant(g, sVar, panelX + 168.0F, portraitCy - 4.0F, 138.0F, False, False, heroOpacity)
+            End If
+            If mVar IsNot Nothing Then
+                AssetManager.DrawSpriteVariant(g, mVar, panelX + 94.0F, portraitCy + 4.0F, 146.0F, False, False, heroOpacity)
+            End If
+
+            Dim bossBmp As Bitmap = AssetManager.GetEnemyPortraitByStem(_storyDialogueBossStem, 210)
+            If bossBmp IsNot Nothing Then
+                AssetManager.DrawSpriteCentered(g, bossBmp, _storyBoxRect.Right - 118.0F, portraitCy - 4.0F, 158.0F, True, False, bossOpacity)
+            End If
+            g.InterpolationMode = prevInterp
+
+            ' VN Dialogue Box
+            g.FillRectangle(panelGrad, _storyBoxRect)
+            g.DrawRectangle(borderPen, _storyBoxRect.X, _storyBoxRect.Y, _storyBoxRect.Width, _storyBoxRect.Height)
+            g.DrawRectangle(innerPen, _storyBoxRect.X + 4.0F, _storyBoxRect.Y + 4.0F, _storyBoxRect.Width - 8.0F, _storyBoxRect.Height - 8.0F)
+
+            ' Speaker Nameplate
+            Dim nameRect As New RectangleF(panelX + 18.0F, panelY - 22.0F, 260.0F, 34.0F)
+            g.FillRectangle(nameBg, nameRect)
+            g.DrawRectangle(namePen, nameRect.X, nameRect.Y, nameRect.Width, nameRect.Height)
+            g.DrawString(line.SpeakerName, speakerFont, speakerBrush, nameRect, centerFmt)
+
+            ' Stage Intro/Clear Badge
+            Dim phaseTag As String = String.Format(CultureInfo.InvariantCulture, "{0}: {1}  •  {2}  ({3}/{4})",
+                stage.ChapterCode, stage.Name.ToUpperInvariant(),
+                If(_storyDialogueIsOutro, L("CLEAR", "SELESAI"), L("INTRO", "PROLOG")),
+                idx + 1, _storyDialogueLines.Count)
+            Dim tagRect As New RectangleF(nameRect.Right + 10.0F, panelY - 18.0F, 290.0F, 26.0F)
+            g.FillRectangle(tagBg, tagRect)
+            g.DrawRectangle(tagPen, tagRect.X, tagRect.Y, tagRect.Width, tagRect.Height)
+            g.DrawString(phaseTag, tagFont, cyanBrush, tagRect, centerFmt)
+
+            ' Skip button
+            DrawInteractiveButton(g, _storySkipRect, L("SKIP [ESC]", "LEWATI [ESC]"), Color.FromArgb(62, 78, 118), hintFont, centerFmt)
+
+            ' Dialogue Text
+            Dim textRect As New RectangleF(panelX + 26.0F, panelY + 28.0F, panelW - 52.0F, panelH - 68.0F)
+            g.DrawString(L(line.TextEn, line.TextId), bodyFont, whiteBrush, textRect, bodyFmt)
+
+            ' Pulsing Next Prompt
+            Dim pulseY As Single = MathF.Sin(_menuAnimTime * 7.5F) * 2.5F
+            Dim nextLabel As String = If(idx >= _storyDialogueLines.Count - 1,
+                If(_storyDialogueIsOutro, L("▼ CLOSE [CLICK / SPACE]", "▼ TUTUP [KLIK / SPASI]"), L("▼ BEGIN BATTLE! [CLICK / SPACE]", "▼ MULAI PERTARUNGAN! [KLIK / SPASI]")),
+                L("▼ NEXT [CLICK / SPACE]", "▼ LANJUT [KLIK / SPASI]"))
+            g.DrawString(nextLabel, hintFont, goldBrush, _storyBoxRect.Right - 22.0F, _storyBoxRect.Bottom - 26.0F + pulseY, rightFmt)
+        End Using
     End Sub
 
     Private Sub DrawInteractiveButton(g As Graphics, rect As RectangleF, text As String, baseColor As Color, font As Font, centerFmt As StringFormat)

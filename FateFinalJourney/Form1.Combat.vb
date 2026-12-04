@@ -300,7 +300,9 @@ Partial Public Class Form1
                 _bossWarningTriggered = True
                 _bossWarningTimer = 3.5F
                 Dim isFinalWarning As Boolean = (_bossCount >= 4)
-                _bossWarningText = If(isFinalWarning, "FINAL BOSS APPROACHING!", "WARNING: BOSS APPROACHING!")
+                _bossWarningText = If(isFinalWarning,
+                    String.Format(CultureInfo.InvariantCulture, "LOSTBELT KING {0} APPROACHING!", GetCurrentStage().LostbeltKingName.ToUpperInvariant()),
+                    "WARNING: BOSS APPROACHING!")
                 SoundManager.PlayBossWarning()
                 TriggerScreenShake(0.30F, If(isFinalWarning, 9.0F, 5.5F))
             End If
@@ -332,8 +334,13 @@ Partial Public Class Form1
             End If
         End If
 
+        If _elapsedTime >= _nextFouRunnerTime Then
+            _nextFouRunnerTime += If(_playMode = PlayMode.EndlessMode, 150.0F, 180.0F)
+            SpawnFouRunner()
+        End If
+
         If _elapsedTime >= _nextRingSwarmTime Then
-            _nextRingSwarmTime += If(_playMode = PlayMode.EndlessMode, Math.Max(24.0F, 40.0F - endlessMins * 2.2F), 40.0F)
+            _nextRingSwarmTime += If(_playMode = PlayMode.EndlessMode, Math.Max(30.0F, 60.0F - endlessMins * 2.5F), 65.0F)
             SpawnRingSwarm(waveTier)
         End If
         Dim regularCount As Integer = 0
@@ -349,11 +356,17 @@ Partial Public Class Form1
             Dim interval As Single
             Dim burstCount As Integer
             If _playMode = PlayMode.EndlessMode Then
-                interval = Math.Max(0.15F, 1.12F - CSng(waveTier) * 0.13F - endlessMins * 0.06F)
-                burstCount = Math.Min(12, 1 + (waveTier \ 2) + CInt(Math.Floor(endlessMins * 0.85F)))
+                Dim endProg As Single = Math.Clamp(_elapsedTime / 360.0F, 0.0F, 1.0F)
+                interval = Math.Max(0.16F, 2.05F - 1.85F * MathF.Pow(endProg, 0.72F) - Math.Max(0.0F, endlessMins - 6.0F) * 0.02F)
+                burstCount = Math.Min(12, 1 + CInt(Math.Floor(_elapsedTime / 75.0F)) + CInt(Math.Floor(Math.Max(0.0F, endlessMins - 5.0F) * 0.65F)))
             Else
-                interval = Math.Max(0.22F, 1.15F - CSng(waveTier) * 0.13F - CSng(lvlIdx) * 0.06F)
-                burstCount = Math.Min(7, 1 + (waveTier \ 2) + (lvlIdx \ 2))
+                Dim progress As Single = Math.Clamp(_elapsedTime / 540.0F, 0.0F, 1.0F)
+                Dim baseInterval As Single = 2.35F - 2.05F * MathF.Pow(progress, 0.72F)
+                Dim diffFactor As Single = 1.0F - Math.Min(0.22F, CSng(lvlIdx) * 0.02F) * progress
+                interval = Math.Max(0.24F, baseInterval * diffFactor)
+                Dim timeBurst As Integer = 1 + CInt(Math.Floor(_elapsedTime / 110.0F))
+                Dim lateDiffBurst As Integer = If(_elapsedTime >= 180.0F, lvlIdx \ 4, 0)
+                burstCount = Math.Min(7, timeBurst + lateDiffBurst)
             End If
             _spawnTimer = interval
 
@@ -414,12 +427,14 @@ Partial Public Class Form1
         Dim roll As Integer = _rng.Next(100)
         Dim kind As EnemyKind
         Dim endlessBoost As Integer = If(_playMode = PlayMode.EndlessMode, CInt(Math.Floor(GetEndlessElapsedMinutes())), 0)
-        Dim canRanged As Boolean = (waveTier >= 1 OrElse GetLevelDifficultyIndex() >= 1)
-        If waveTier >= 2 AndAlso roll < Math.Min(30, 10 + (waveTier + endlessBoost) * 2) Then
+        Dim canFast As Boolean = (_elapsedTime >= 60.0F)
+        Dim canRanged As Boolean = (_elapsedTime >= 105.0F)
+        Dim canTank As Boolean = (_elapsedTime >= 180.0F)
+        If canTank AndAlso roll < Math.Min(30, 10 + (waveTier + endlessBoost) * 2) Then
             kind = EnemyKind.Tank
         ElseIf canRanged AndAlso roll < Math.Min(52, 24 + (waveTier + endlessBoost) * 3) Then
             kind = EnemyKind.Ranged
-        ElseIf waveTier >= 1 AndAlso roll < Math.Min(74, 44 + (waveTier + endlessBoost) * 4) Then
+        ElseIf canFast AndAlso roll < Math.Min(74, 44 + (waveTier + endlessBoost) * 4) Then
             kind = EnemyKind.Fast
         Else
             kind = EnemyKind.Normal
@@ -429,10 +444,26 @@ Partial Public Class Form1
     End Sub
 
     Private Sub SpawnRingSwarm(waveTier As Integer)
-        Dim extraSwarm As Integer = If(_playMode = PlayMode.EndlessMode,
-            Math.Min(26, waveTier * 2 + CInt(Math.Floor(GetEndlessElapsedMinutes() * 3.0F))),
-            Math.Min(10, waveTier * 2 + GetLevelDifficultyIndex() * 2))
-        Dim count As Integer = 18 + extraSwarm
+        Dim regularCount As Integer = 0
+        For Each enemy As EnemyEntity In _enemies
+            If enemy.Kind <> EnemyKind.Boss Then
+                regularCount += 1
+            End If
+        Next
+        Dim enemyCap As Integer = GetActiveRegularEnemyCap()
+        Dim maxAllowed As Integer = Math.Max(0, (enemyCap + 10) - regularCount)
+        If maxAllowed < 6 Then
+            Return
+        End If
+
+        Dim desiredCount As Integer
+        If _playMode = PlayMode.EndlessMode Then
+            desiredCount = Math.Min(34, 10 + CInt(Math.Floor(_elapsedTime / 45.0F)) * 2 + CInt(Math.Floor(GetEndlessElapsedMinutes() * 1.5F)))
+        Else
+            Dim lvlIdx As Integer = GetLevelDifficultyIndex()
+            desiredCount = Math.Min(24, 8 + CInt(Math.Floor(_elapsedTime / 65.0F)) * 2 + If(_elapsedTime >= 240.0F, lvlIdx \ 3, 0))
+        End If
+        Dim count As Integer = Math.Min(desiredCount, maxAllowed)
         Dim viewW As Single = Math.Max(320.0F, CSng(ClientSize.Width))
         Dim viewH As Single = Math.Max(240.0F, CSng(ClientSize.Height))
         Dim viewCenterX As Single = _cameraX + viewW * 0.5F
@@ -444,15 +475,48 @@ Partial Public Class Form1
             Dim ang As Single = CSng(i) * (MathF.PI * 2.0F / CSng(count))
             Dim sx As Single = Math.Clamp(viewCenterX + MathF.Cos(ang) * rx, 36.0F, WorldWidth - 36.0F)
             Dim sy As Single = Math.Clamp(viewCenterY + MathF.Sin(ang) * ry, 36.0F, WorldHeight - 36.0F)
-            Dim kind As EnemyKind = If(_playMode = PlayMode.EndlessMode AndAlso waveTier >= 3 AndAlso (i Mod 11 = 0),
+            Dim kind As EnemyKind = If(_playMode = PlayMode.EndlessMode AndAlso _elapsedTime >= 240.0F AndAlso (i Mod 11 = 0),
                 EnemyKind.Tank,
-                If(i Mod 5 = 0 AndAlso waveTier >= 1, EnemyKind.Fast, EnemyKind.Normal))
+                If(_elapsedTime >= 90.0F AndAlso (i Mod 5 = 0), EnemyKind.Fast, EnemyKind.Normal))
             SpawnEnemyAt(kind, sx, sy, waveTier)
             SpawnParticles(sx, sy, 3, Color.FromArgb(255, 130, 90), 90.0F)
         Next
 
         ShowFloatingBanner("RING SWARM!", Color.FromArgb(255, 148, 78), Color.FromArgb(44, 22, 54), 2.1F)
         TriggerScreenShake(0.22F, 4.5F)
+    End Sub
+
+    Private Sub SpawnFouRunner()
+        Dim pos As PointF = PickEdgeSpawnPosition(64.0F)
+        Dim dxCenter As Single = _player.X + CSng(_rng.Next(-140, 141)) - pos.X
+        Dim dyCenter As Single = _player.Y + CSng(_rng.Next(-140, 141)) - pos.Y
+        Dim dLen As Single = MathF.Sqrt(dxCenter * dxCenter + dyCenter * dyCenter)
+        Dim dirX As Single = If(dLen > 1.0F, dxCenter / dLen, 1.0F)
+        Dim dirY As Single = If(dLen > 1.0F, dyCenter / dLen, 0.25F)
+        Dim hpVal As Integer = Math.Max(90, CInt(Math.Round(160.0F * GetDifficultyHpMultiplier())))
+
+        Dim fou As New EnemyEntity() With {
+            .Id = _nextEnemyId,
+            .Kind = EnemyKind.FouRunner,
+            .X = pos.X,
+            .Y = pos.Y,
+            .Radius = 22.0F,
+            .MaxHP = hpVal,
+            .HP = hpVal,
+            .Speed = 230.0F,
+            .ContactDamage = 0,
+            .ExpValue = 160,
+            .ScoreValue = 800,
+            .ActionTimer = 18.0F,
+            .ActionDirX = dirX,
+            .ActionDirY = dirY,
+            .StrafePhase = CSng(_rng.NextDouble() * Math.PI * 2.0)
+        }
+        _nextEnemyId += 1
+        _enemies.Add(fou)
+        SoundManager.PlayLevelUp()
+        ShowFloatingBanner(L("★ FOU RUNNER SPOTTED! CATCH FOR +120 QP & LOOT!", "★ FOU RUNNER MUNCUL! KEJAR UNTUK +120 QP & LOOT!"),
+            Color.FromArgb(255, 226, 86), Color.FromArgb(42, 34, 14), 2.8F)
     End Sub
 
     Private Sub SpawnEnemyAt(kind As EnemyKind, x As Single, y As Single, waveTier As Integer)
@@ -479,7 +543,7 @@ Partial Public Class Form1
                 enemy.MaxHP = CInt(Math.Round(22.0F * hpScale))
                 enemy.Speed = 148.0F * speedScale
                 enemy.ContactDamage = CInt(Math.Round(9.0F * dmgMult))
-                enemy.ExpValue = 10
+                enemy.ExpValue = 4
                 enemy.ScoreValue = CInt(Math.Round(25.0F * scoreMult))
                 enemy.AttackCooldown = 1.5F + CSng(_rng.NextDouble() * 1.4)
             Case EnemyKind.Tank
@@ -487,7 +551,7 @@ Partial Public Class Form1
                 enemy.MaxHP = CInt(Math.Round(95.0F * hpScale))
                 enemy.Speed = 66.0F * speedScale
                 enemy.ContactDamage = CInt(Math.Round(18.0F * dmgMult))
-                enemy.ExpValue = 22
+                enemy.ExpValue = 10
                 enemy.ScoreValue = CInt(Math.Round(55.0F * scoreMult))
                 enemy.AttackCooldown = 2.0F + CSng(_rng.NextDouble() * 1.4)
             Case EnemyKind.Ranged
@@ -495,7 +559,7 @@ Partial Public Class Form1
                 enemy.MaxHP = CInt(Math.Round(30.0F * hpScale))
                 enemy.Speed = 84.0F * speedScale
                 enemy.ContactDamage = CInt(Math.Round(10.0F * dmgMult))
-                enemy.ExpValue = 16
+                enemy.ExpValue = 7
                 enemy.ScoreValue = CInt(Math.Round(35.0F * scoreMult))
                 enemy.AttackCooldown = 1.4F + CSng(_rng.NextDouble() * 1.1)
             Case Else
@@ -503,7 +567,7 @@ Partial Public Class Form1
                 enemy.MaxHP = CInt(Math.Round(36.0F * hpScale))
                 enemy.Speed = 94.0F * speedScale
                 enemy.ContactDamage = CInt(Math.Round(12.0F * dmgMult))
-                enemy.ExpValue = 11
+                enemy.ExpValue = 5
                 enemy.ScoreValue = CInt(Math.Round(20.0F * scoreMult))
                 enemy.AttackCooldown = 2.4F + CSng(_rng.NextDouble() * 1.8)
         End Select
@@ -523,11 +587,14 @@ Partial Public Class Form1
         Dim title As String
 
         Dim lvlIdx As Integer = GetLevelDifficultyIndex()
-        Dim levelHpMult As Single = If(_playMode = PlayMode.EndlessMode, GetDifficultyHpMultiplier(), 1.0F + CSng(lvlIdx) * 0.40F)
+        Dim levelHpMult As Single = If(_playMode = PlayMode.EndlessMode,
+            GetDifficultyHpMultiplier(),
+            (1.0F + CSng(lvlIdx) * 0.40F) * (1.0F + CSng(GetLostbeltDifficultyIndex()) * 0.18F))
         Dim levelSpeedMult As Single = GetDifficultySpeedMultiplier()
         Dim levelDmgMult As Single = GetDifficultyDamageMultiplier()
         Dim levelScoreMult As Single = GetDifficultyScoreMultiplier()
-        Dim stageId As String = GetCurrentStage().Id
+        Dim stage As StageTheme = GetCurrentStage()
+        Dim stageId As String = stage.Id
 
         If isFinalBoss Then
             bossHp = CInt(Math.Round(1850.0F * levelHpMult))
@@ -536,15 +603,10 @@ Partial Public Class Form1
             contactDmg = CInt(Math.Round(26.0F * levelDmgMult))
             expVal = 300
             scoreVal = CInt(Math.Round(2500.0F * levelScoreMult))
-            Dim finalName As String
-            Select Case stageId
-                Case "chaldea" : finalName = "ANASTASIA ALTER: WINTER SOVEREIGN"
-                Case "fuyuki" : finalName = "SABER ALTER: FUYUKI SINGULARITY"
-                Case "avalon" : finalName = "MORGAN LE FAY: AVALON SOVEREIGN"
-                Case "babylon" : finalName = "KING OF HEROES: BABYLON ALTER"
-                Case Else : finalName = "GOETIA ECHO: GRAND SINGULARITY"
-            End Select
-            title = String.Format(CultureInfo.InvariantCulture, "LV.{0} FINAL BOSS: {1}", _selectedGameLevel, finalName)
+            title = String.Format(CultureInfo.InvariantCulture, "{0} LOSTBELT KING: {1}", stage.ChapterCode, stage.LostbeltKingName.ToUpperInvariant())
+            If Not String.IsNullOrEmpty(stage.LostbeltKingTitle) Then
+                ShowFloatingBanner(String.Format(CultureInfo.InvariantCulture, "{0} — {1}", stage.LostbeltKingName.ToUpperInvariant(), stage.LostbeltKingTitle.ToUpperInvariant()), stage.AccentColor, Color.FromArgb(32, 16, 40), 2.8F)
+            End If
         ElseIf _playMode = PlayMode.EndlessMode AndAlso (_bossCount Mod 3 = 0) Then
             bossHp = CInt(Math.Round(CSng(460 + (_bossCount - 1) * 340) * 1.45F * levelHpMult))
             radius = 50.0F
@@ -554,11 +616,14 @@ Partial Public Class Form1
             scoreVal = CInt(Math.Round(CSng(1200 + (_bossCount - 1) * 300) * levelScoreMult))
             Dim overlordName As String
             Select Case stageId
-                Case "chaldea" : overlordName = "ICE EMPRESS ALTER"
-                Case "fuyuki" : overlordName = "CURSED GRAIL ALTER"
-                Case "avalon" : overlordName = "QUEEN OF PHANTASM"
-                Case "babylon" : overlordName = "ARCHER OF BABYLON"
-                Case Else : overlordName = "SINGULARITY ALTER"
+                Case "lb1" : overlordName = "OPRICHNINA TITAN"
+                Case "lb2" : overlordName = "SURTR ICE GIANT"
+                Case "lb3" : overlordName = "IMPERIAL AUTOMATON"
+                Case "lb4" : overlordName = "KALI AVATAR"
+                Case "lb5" : overlordName = "MECHA OLYMPIAN"
+                Case "lb6" : overlordName = "MORS CALAMITY"
+                Case "lb7" : overlordName = "XIBALBA COLOSSUS"
+                Case Else : overlordName = "LOSTBELT OVERLORD"
             End Select
             title = String.Format(CultureInfo.InvariantCulture, "OVERLORD BOSS #{0}: {1}", _bossCount \ 3, overlordName)
         Else
@@ -570,11 +635,14 @@ Partial Public Class Form1
             scoreVal = CInt(Math.Round(CSng(600 + (_bossCount - 1) * 250) * levelScoreMult))
             Dim miniTitles As String()
             Select Case stageId
-                Case "chaldea" : miniTitles = {"FROST VALKYRIE", "GLACIAL GUARDIAN"}
-                Case "fuyuki" : miniTitles = {"SHADOW SABER", "FLAME BERSERKER"}
-                Case "avalon" : miniTitles = {"FAE KNIGHT", "MIST WARDEN"}
-                Case "babylon" : miniTitles = {"GOLDEN ENFORCER", "SUN CHIMERA"}
-                Case Else : miniTitles = {"VOID DEMON PILLAR", "ASTRAL REAPER"}
+                Case "lb1" : miniTitles = {"YAGA VANGUARD", "FROST OPRICHNIK"}
+                Case "lb2" : miniTitles = {"VALKYRIE SISTER", "JOTUN GUARDIAN"}
+                Case "lb3" : miniTitles = {"XIANYANG CAPTAIN", "TERRACOTTA GUARD"}
+                Case "lb4" : miniTitles = {"LOKAPALA KNIGHT", "YUGA CHIMERA"}
+                Case "lb5" : miniTitles = {"ATLANTEAN CENTURION", "ROMAN TRIBUNE"}
+                Case "lb6" : miniTitles = {"TAM LIN KNIGHT", "BOGGART WARLORD"}
+                Case "lb7" : miniTitles = {"OCELOMEH WARRIOR", "DINOS CHAMPION"}
+                Case Else : miniTitles = {"LOSTBELT WARDEN", "CRYPTIC EXECUTOR"}
             End Select
             title = String.Format(CultureInfo.InvariantCulture, "MINI-BOSS: {0}", miniTitles((_bossCount - 1) Mod miniTitles.Length))
         End If
@@ -656,6 +724,21 @@ Partial Public Class Form1
         Return result
     End Function
 
+    Private Function GetDirectionalAimAngle(maxRange As Single, Optional prioritizeBoss As Boolean = False) As Single
+        If _useCursorAim Then
+            Dim worldMouseX As Single = _cameraX + _mousePos.X
+            Dim worldMouseY As Single = _cameraY + _mousePos.Y
+            Dim dx As Single = worldMouseX - _player.X
+            Dim dy As Single = worldMouseY - _player.Y
+            If dx * dx + dy * dy > 4.0F Then
+                Return MathF.Atan2(dy, dx)
+            End If
+            Return _player.AimAngle
+        End If
+        Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, maxRange, prioritizeBoss)
+        Return If(target IsNot Nothing, MathF.Atan2(target.Y - _player.Y, target.X - _player.X), _player.AimAngle)
+    End Function
+
     Private Sub UpdateWeapons(dt As Single)
         Dim dmgMult As Single = GetDamageMultiplier()
         Dim cdMult As Single = GetCooldownMultiplier()
@@ -667,10 +750,7 @@ Partial Public Class Form1
         If musashiLv > 0 OrElse hasSixRealms Then
             _musashiTimer -= dt
             If _musashiTimer <= 0.0F Then
-                Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, If(hasSixRealms, 340.0F, 260.0F), False)
-                Dim angle As Single = If(target IsNot Nothing,
-                    MathF.Atan2(target.Y - _player.Y, target.X - _player.X),
-                    _player.AimAngle)
+                Dim angle As Single = GetDirectionalAimAngle(If(hasSixRealms, 340.0F, 260.0F), False)
                 If hasSixRealms Then
                     _musashiTimer = 0.88F * cdMult
                     Dim slashRadius As Single = 128.0F * areaMult
@@ -749,8 +829,8 @@ Partial Public Class Form1
             _blackKeyTimer -= dt
             If _blackKeyTimer <= 0.0F Then
                 Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, 640.0F, False)
-                If target IsNot Nothing Then
-                    Dim baseAng As Single = MathF.Atan2(target.Y - _player.Y, target.X - _player.X)
+                If _useCursorAim OrElse target IsNot Nothing Then
+                    Dim baseAng As Single = GetDirectionalAimAngle(640.0F, False)
                     If hasKoh Then
                         _blackKeyTimer = 0.22F * cdMult
                         Dim dmg As Integer = CInt(Math.Round(28.0F * dmgMult))
@@ -1034,8 +1114,7 @@ Partial Public Class Form1
             _babylonTimer -= dt
             If _babylonTimer <= 0.0F Then
                 If hasEa Then
-                    Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, 680.0F, True)
-                    Dim angle As Single = If(target IsNot Nothing, MathF.Atan2(target.Y - _player.Y, target.X - _player.X), _player.AimAngle)
+                    Dim angle As Single = GetDirectionalAimAngle(680.0F, True)
                     _babylonTimer = 1.72F * cdMult
                     Dim beamLength As Single = 660.0F * areaMult
                     Dim beamWidth As Single = 62.0F * areaMult
@@ -1105,10 +1184,7 @@ Partial Public Class Form1
         If exLv > 0 OrElse hasSecret Then
             _excaliburTimer -= dt
             If _excaliburTimer <= 0.0F Then
-                Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, If(hasSecret, 640.0F, 340.0F), False)
-                Dim angle As Single = If(target IsNot Nothing,
-                    MathF.Atan2(target.Y - _player.Y, target.X - _player.X),
-                    _player.AimAngle)
+                Dim angle As Single = GetDirectionalAimAngle(If(hasSecret, 640.0F, 340.0F), False)
                 If hasSecret Then
                     _excaliburTimer = 1.55F * cdMult
                     Dim beamLength As Single = 580.0F * areaMult
@@ -1186,8 +1262,8 @@ Partial Public Class Form1
             _gaeBolgTimer -= dt
             If _gaeBolgTimer <= 0.0F Then
                 Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, 740.0F, True)
-                If target IsNot Nothing Then
-                    Dim baseAng As Single = MathF.Atan2(target.Y - _player.Y, target.X - _player.X)
+                If _useCursorAim OrElse target IsNot Nothing Then
+                    Dim baseAng As Single = GetDirectionalAimAngle(740.0F, True)
                     If hasCreed Then
                         _gaeBolgTimer = 0.80F * cdMult
                         Dim dmg As Integer = CInt(Math.Round(78.0F * dmgMult))
@@ -1261,8 +1337,7 @@ Partial Public Class Form1
         If fanLv > 0 OrElse hasPillow Then
             _fanTimer -= dt
             If _fanTimer <= 0.0F Then
-                Dim target As EnemyEntity = FindNearestEnemy(_player.X, _player.Y, 540.0F, False)
-                Dim baseAng As Single = If(target IsNot Nothing, MathF.Atan2(target.Y - _player.Y, target.X - _player.X), _player.AimAngle)
+                Dim baseAng As Single = GetDirectionalAimAngle(540.0F, False)
                 If hasPillow Then
                     _fanTimer = 0.62F * cdMult
                     Dim dmg As Integer = CInt(Math.Round(54.0F * dmgMult))
@@ -1815,7 +1890,7 @@ Partial Public Class Form1
         Dim pair As MasterServantPairSpec = GetCurrentPair()
         Dim accentCol As Color = pair.AccentColor
 
-        SoundManager.PlayNoblePhantasm()
+        SoundManager.PlayNoblePhantasm(pair.NpKind)
         TriggerScreenShake(0.55F, 12.0F)
 
         _bossShockwaves.Add(New BossShockwaveEffect() With {
@@ -2117,6 +2192,9 @@ Partial Public Class Form1
 
         If enemy.Kind = EnemyKind.Boss Then
             TriggerScreenShake(0.45F, If(enemy.IsFinalBoss, 12.0F, 7.5F))
+            If enemy.IsFinalBoss OrElse (_playMode = PlayMode.EndlessMode AndAlso (_bossCount Mod 3 = 0)) Then
+                TriggerSlowMotion(0.28F, 0.25F)
+            End If
 
             If enemy.IsFinalBoss Then
                 Dim perOrbExp As Integer = Math.Max(12, enemy.ExpValue \ 12)
@@ -2163,13 +2241,27 @@ Partial Public Class Form1
 
             SpawnSpecialPickup(PickupKind.BossChest, enemy.X, enemy.Y)
             AddDamageText(enemy.X, enemy.Y - 36.0F, "BOSS DEFEATED!", Color.FromArgb(255, 218, 82), True, 1.2F)
+        ElseIf enemy.Kind = EnemyKind.FouRunner Then
+            _highScore.TotalQP += 120
+            ScoreManager.SaveHighScore(_highScore)
+            For i As Integer = 1 To 8
+                Dim ang As Single = CSng(_rng.NextDouble() * Math.PI * 2.0)
+                Dim dist As Single = CSng(_rng.Next(12, 48))
+                AddExpOrb(enemy.X + MathF.Cos(ang) * dist, enemy.Y + MathF.Sin(ang) * dist, 18, False)
+            Next
+            AddExpOrb(enemy.X + 12.0F, enemy.Y - 10.0F, 28, True)
+            SpawnSpecialPickup(PickupKind.MiniChest, enemy.X, enemy.Y)
+            SoundManager.PlayChestOpen()
+            SpawnStarParticles(enemy.X, enemy.Y, 18, Color.FromArgb(255, 224, 82), 230.0F, 8.2F)
+            AddDamageText(enemy.X, enemy.Y - 32.0F, "+120 QP!", Color.FromArgb(255, 228, 86), True, 1.3F)
+            ShowFloatingBanner(L("★ FOU CAUGHT! +120 QP & GOLDEN LOOT!", "★ FOU TERTANGKAP! +120 QP & LOOT EMAS!"), Color.FromArgb(255, 226, 86), Color.FromArgb(46, 36, 14), 2.4F)
         Else
             AddExpOrb(enemy.X, enemy.Y, enemy.ExpValue, False)
 
             If _rng.Next(100) < 6 Then
                 AddExpOrb(enemy.X + 10.0F, enemy.Y - 8.0F, 18, True)
             End If
-            If enemy.Kind = EnemyKind.Tank AndAlso _rng.Next(100) < 5 Then
+            If enemy.Kind = EnemyKind.Tank AndAlso _rng.Next(100) < 2 Then
                 SpawnSpecialPickup(PickupKind.MiniChest, enemy.X + 14.0F, enemy.Y + 8.0F)
             ElseIf _rng.Next(100) < 2 Then
                 SpawnSpecialPickup(PickupKind.SuperMagnet, enemy.X - 10.0F, enemy.Y + 6.0F)
@@ -2244,8 +2336,11 @@ Partial Public Class Form1
                     _highScore.BestEndlessSeconds = Math.Max(_highScore.BestEndlessSeconds, Math.Max(0, CInt(Math.Floor(_elapsedTime))))
                 End If
                 _isNewRecord = ScoreManager.TryUpdateHighScore(_score, _elapsedTime, _killCount, _highScore)
-                _lastEarnedQP = ScoreManager.AwardRunQP(_highScore, _score, _killCount, _elapsedTime, False)
+                _lastEarnedQP = ScoreManager.AwardRunQP(_highScore, _score, _killCount, _elapsedTime, False, GetLostbeltQpMultiplier())
                 RecordNewlyUnlockedPairs(ScoreManager.SyncMilestonePairUnlocks(_highScore))
+                Dim goPair As MasterServantPairSpec = GetCurrentPair()
+                Dim goPairLabel As String = GameKeys.GetPairMasterDisplayName(goPair, _highScore.MasterGender).Split(" "c)(0) & " + " & goPair.ServantName.Split(" "c)(0)
+                ScoreManager.RecordRunHistory(_highScore, goPairLabel, _playMode = PlayMode.EndlessMode, If(_playMode = PlayMode.EndlessMode, "ENDLESS", GetCurrentStage().ChapterCode), _elapsedTime, _killCount, _player.Evolutions.Count, False)
                 SoundManager.PlayGameOver()
                 _gameState = GameState.GameOver
                 _pressedKeys.Clear()
@@ -2258,7 +2353,7 @@ Partial Public Class Form1
         Dim clampedX As Single = Math.Clamp(targetX, 90.0F, WorldWidth - 90.0F)
         Dim clampedY As Single = Math.Clamp(targetY, 90.0F, WorldHeight - 90.0F)
 
-        If String.Equals(stageId, "babylon", StringComparison.OrdinalIgnoreCase) Then
+        If String.Equals(stageId, "lb3", StringComparison.OrdinalIgnoreCase) OrElse String.Equals(stageId, "lb5", StringComparison.OrdinalIgnoreCase) Then
             Dim dirX As Single = MathF.Cos(_player.AimAngle)
             Dim dirY As Single = MathF.Sin(_player.AimAngle)
             Dim strikeCount As Integer = If(isBossTriggered, 3, 2)
@@ -2290,7 +2385,7 @@ Partial Public Class Form1
         End If
 
         Select Case stageId
-            Case "chaldea"
+            Case "lb1"
                 _arenaHazards.Add(New ArenaHazardEntity() With {
                     .Kind = ArenaHazardKind.FrostZone,
                     .X = clampedX,
@@ -2302,19 +2397,20 @@ Partial Public Class Form1
                     .MaxActive = 5.2F,
                     .Damage = Math.Max(4, CInt(Math.Round(6.0F * dmgMult)))
                 })
-            Case "fuyuki"
+            Case "lb2"
+                Dim useFlame As Boolean = (_rng.Next(2) = 0)
                 _arenaHazards.Add(New ArenaHazardEntity() With {
-                    .Kind = ArenaHazardKind.FlamePillar,
+                    .Kind = If(useFlame, ArenaHazardKind.FlamePillar, ArenaHazardKind.FrostZone),
                     .X = clampedX,
                     .Y = clampedY,
-                    .Radius = 84.0F,
-                    .TelegraphTimer = 1.10F,
-                    .MaxTelegraph = 1.10F,
-                    .ActiveTimer = 3.6F,
-                    .MaxActive = 3.6F,
-                    .Damage = Math.Max(8, CInt(Math.Round(13.0F * dmgMult)))
+                    .Radius = If(useFlame, 84.0F, 94.0F),
+                    .TelegraphTimer = 1.05F,
+                    .MaxTelegraph = 1.05F,
+                    .ActiveTimer = If(useFlame, 3.6F, 5.0F),
+                    .MaxActive = If(useFlame, 3.6F, 5.0F),
+                    .Damage = Math.Max(6, CInt(Math.Round(If(useFlame, 13.0F, 6.5F) * dmgMult)))
                 })
-            Case "avalon"
+            Case "lb6"
                 _arenaHazards.Add(New ArenaHazardEntity() With {
                     .Kind = ArenaHazardKind.FaeBloom,
                     .X = clampedX,
@@ -2325,6 +2421,19 @@ Partial Public Class Form1
                     .ActiveTimer = 5.4F,
                     .MaxActive = 5.4F,
                     .Damage = Math.Max(8, CInt(Math.Round(10.0F * dmgMult)))
+                })
+            Case "lb7"
+                Dim useSolar As Boolean = (_rng.Next(2) = 0)
+                _arenaHazards.Add(New ArenaHazardEntity() With {
+                    .Kind = If(useSolar, ArenaHazardKind.FlamePillar, ArenaHazardKind.GravityRift),
+                    .X = clampedX,
+                    .Y = clampedY,
+                    .Radius = If(useSolar, 88.0F, 112.0F),
+                    .TelegraphTimer = 1.0F,
+                    .MaxTelegraph = 1.0F,
+                    .ActiveTimer = If(useSolar, 3.8F, 4.8F),
+                    .MaxActive = If(useSolar, 3.8F, 4.8F),
+                    .Damage = Math.Max(7, CInt(Math.Round(If(useSolar, 14.0F, 9.5F) * dmgMult)))
                 })
             Case Else
                 _arenaHazards.Add(New ArenaHazardEntity() With {
@@ -2515,55 +2624,81 @@ Partial Public Class Form1
             .Color = stageCol
         })
         TriggerScreenShake(0.24F, If(boss.IsFinalBoss, 8.0F, 5.5F))
-        AddDamageText(boss.X, boss.Y - boss.Radius - 12.0F, "SIGNATURE NP!", Color.FromArgb(255, 232, 118), True, 1.0F)
+        Dim p2Bonus As Integer = If(boss.BossPhase2Triggered, 4, 0)
+        AddDamageText(boss.X, boss.Y - boss.Radius - 12.0F, If(boss.BossPhase2Triggered, "OVERDRIVE NP!", "SIGNATURE NP!"), Color.FromArgb(255, 232, 118), True, 1.0F)
 
         Select Case boss.BossStageId
-            Case "chaldea"
-                Dim count As Integer = If(boss.IsFinalBoss, 10, 8)
+            Case "lb1"
+                Dim count As Integer = If(boss.IsFinalBoss, 10, 8) + p2Bonus
                 For k As Integer = 0 To count - 1
                     Dim a As Single = aimAngle + CSng(k) * (MathF.PI * 2.0F / CSng(count))
                     SpawnBossBolt(boss.X, boss.Y, a, 245.0F, sigDmg, Color.FromArgb(115, 232, 255))
                 Next
-                SpawnStageHazard("chaldea", _player.X, _player.Y, True)
-            Case "fuyuki"
-                Dim count As Integer = If(boss.IsFinalBoss, 12, 9)
+                SpawnStageHazard("lb1", _player.X, _player.Y, True)
+            Case "lb2"
+                Dim count As Integer = If(boss.IsFinalBoss, 12, 9) + p2Bonus
                 For k As Integer = 0 To count - 1
                     Dim a As Single = aimAngle + CSng(k) * (MathF.PI * 2.0F / CSng(count))
-                    SpawnBossBolt(boss.X, boss.Y, a, 235.0F, sigDmg, Color.FromArgb(255, 92, 68))
+                    Dim boltCol As Color = If(k Mod 2 = 0, Color.FromArgb(118, 226, 255), Color.FromArgb(255, 118, 74))
+                    SpawnBossBolt(boss.X, boss.Y, a, 235.0F, sigDmg, boltCol)
                 Next
-                SpawnStageHazard("fuyuki", _player.X, _player.Y, True)
-                If boss.IsFinalBoss Then
-                    SpawnStageHazard("fuyuki", _player.X + 115.0F, _player.Y - 65.0F, True)
+                SpawnStageHazard("lb2", _player.X, _player.Y, True)
+                If boss.IsFinalBoss OrElse boss.BossPhase2Triggered Then
+                    SpawnStageHazard("lb2", _player.X + 115.0F, _player.Y - 65.0F, True)
                 End If
-            Case "avalon"
-                Dim count As Integer = If(boss.IsFinalBoss, 10, 8)
+            Case "lb3"
+                Dim count As Integer = If(boss.IsFinalBoss, 12, 8) + p2Bonus
                 For k As Integer = 0 To count - 1
                     Dim a As Single = aimAngle + CSng(k) * (MathF.PI * 2.0F / CSng(count))
-                    SpawnBossBolt(boss.X, boss.Y, a, 220.0F, sigDmg, Color.FromArgb(135, 248, 185))
+                    Dim boltCol As Color = If(k Mod 2 = 0, Color.FromArgb(255, 212, 86), Color.FromArgb(255, 92, 126))
+                    SpawnBossBolt(boss.X, boss.Y, a, 265.0F, sigDmg, boltCol)
                 Next
-                SpawnStageHazard("avalon", _player.X, _player.Y, True)
-            Case "babylon"
-                Dim fanCount As Integer = If(boss.IsFinalBoss, 7, 5)
-                Dim halfSpread As Single = 0.52F
+                SpawnStageHazard("lb3", _player.X, _player.Y, True)
+            Case "lb4"
+                Dim count As Integer = If(boss.IsFinalBoss, 12, 10) + p2Bonus
+                For k As Integer = 0 To count - 1
+                    Dim a As Single = aimAngle + CSng(k) * (MathF.PI * 2.0F / CSng(count))
+                    SpawnBossBolt(boss.X, boss.Y, a, 235.0F, sigDmg, Color.FromArgb(215, 142, 255))
+                    If boss.BossPhase2Triggered AndAlso (k Mod 2 = 0) Then
+                        SpawnBossBolt(boss.X, boss.Y, a + 0.14F, 185.0F, sigDmg, Color.FromArgb(255, 208, 88))
+                    End If
+                Next
+                SpawnStageHazard("lb4", _player.X, _player.Y, True)
+            Case "lb5"
+                Dim fanCount As Integer = If(boss.IsFinalBoss, 7, 5) + If(boss.BossPhase2Triggered, 2, 0)
+                Dim halfSpread As Single = 0.58F
                 For k As Integer = 0 To fanCount - 1
                     Dim frac As Single = If(fanCount > 1, CSng(k) / CSng(fanCount - 1) - 0.5F, 0.0F)
                     Dim a As Single = aimAngle + frac * 2.0F * halfSpread
-                    SpawnBossBolt(boss.X, boss.Y, a, 305.0F, sigDmg, Color.FromArgb(255, 218, 82))
+                    SpawnBossBolt(boss.X, boss.Y, a, 315.0F, sigDmg, Color.FromArgb(255, 224, 98))
                 Next
-                SpawnStageHazard("babylon", _player.X, _player.Y, True)
-            Case Else
-                Dim count As Integer = If(boss.IsFinalBoss, 12, 10)
+                SpawnStageHazard("lb5", _player.X, _player.Y, True)
+            Case "lb6"
+                Dim count As Integer = If(boss.IsFinalBoss, 11, 8) + p2Bonus
                 For k As Integer = 0 To count - 1
                     Dim a As Single = aimAngle + CSng(k) * (MathF.PI * 2.0F / CSng(count))
-                    SpawnBossBolt(boss.X, boss.Y, a, 230.0F, sigDmg, Color.FromArgb(215, 138, 255))
+                    Dim faeCol As Color = If(k Mod 2 = 0, Color.FromArgb(132, 248, 212), Color.FromArgb(255, 168, 218))
+                    SpawnBossBolt(boss.X, boss.Y, a, 225.0F, sigDmg, faeCol)
                 Next
-                SpawnStageHazard("singularity", _player.X, _player.Y, True)
+                SpawnStageHazard("lb6", _player.X, _player.Y, True)
+            Case Else
+                Dim count As Integer = If(boss.IsFinalBoss, 12, 9) + p2Bonus
+                For k As Integer = 0 To count - 1
+                    Dim a As Single = aimAngle + CSng(k) * (MathF.PI * 2.0F / CSng(count))
+                    Dim sunCol As Color = If(k Mod 2 = 0, Color.FromArgb(255, 218, 78), Color.FromArgb(95, 242, 175))
+                    SpawnBossBolt(boss.X, boss.Y, a, 255.0F, sigDmg, sunCol)
+                Next
+                SpawnStageHazard("lb7", _player.X, _player.Y, True)
+                If boss.IsFinalBoss OrElse boss.BossPhase2Triggered Then
+                    SpawnStageHazard("lb7", _player.X - 95.0F, _player.Y + 75.0F, True)
+                End If
         End Select
 
         SpawnParticles(boss.X, boss.Y, 16, stageCol, 220.0F)
     End Sub
 
     Private Sub UpdateEnemies(dt As Single)
+        Dim escapedFous As List(Of Integer) = Nothing
         Dim count As Integer = _enemies.Count
         For i As Integer = 0 To count - 1
             Dim e As EnemyEntity = _enemies(i)
@@ -2583,7 +2718,65 @@ Partial Public Class Form1
             Dim nx As Single = If(hasDir, dx / dist, 1.0F)
             Dim ny As Single = If(hasDir, dy / dist, 0.0F)
 
+            If e.Kind = EnemyKind.FouRunner Then
+                e.StrafePhase += dt * 6.5F
+                Dim perpX As Single = -e.ActionDirY
+                Dim perpY As Single = e.ActionDirX
+                Dim waveBias As Single = MathF.Sin(e.StrafePhase) * 0.45F
+                Dim stepX As Single = (e.ActionDirX + perpX * waveBias) * e.Speed * freezeSlow * dt
+                Dim stepY As Single = (e.ActionDirY + perpY * waveBias) * e.Speed * freezeSlow * dt
+                e.X += stepX
+                e.Y += stepY
+                If e.X < e.Radius Then
+                    e.X = e.Radius
+                    e.ActionDirX = MathF.Abs(e.ActionDirX)
+                ElseIf e.X > WorldWidth - e.Radius Then
+                    e.X = WorldWidth - e.Radius
+                    e.ActionDirX = -MathF.Abs(e.ActionDirX)
+                End If
+                If e.Y < e.Radius Then
+                    e.Y = e.Radius
+                    e.ActionDirY = MathF.Abs(e.ActionDirY)
+                ElseIf e.Y > WorldHeight - e.Radius Then
+                    e.Y = WorldHeight - e.Radius
+                    e.ActionDirY = -MathF.Abs(e.ActionDirY)
+                End If
+                e.FacingLeft = (stepX < 0.0F)
+                If _rng.Next(100) < 28 Then
+                    SpawnParticles(e.X, e.Y, 1, Color.FromArgb(255, 224, 92), 65.0F)
+                End If
+                e.ActionTimer -= dt
+                If e.ActionTimer <= 0.0F Then
+                    AddDamageText(e.X, e.Y - 26.0F, L("FOU ESCAPED!", "FOU KABUR!"), Color.FromArgb(220, 228, 248), True, 1.0F)
+                    If escapedFous Is Nothing Then
+                        escapedFous = New List(Of Integer)()
+                    End If
+                    escapedFous.Add(i)
+                End If
+                Continue For
+            End If
+
             If e.Kind = EnemyKind.Boss Then
+                If Not e.BossPhase2Triggered AndAlso e.HP > 0 AndAlso e.HP <= (e.MaxHP \ 2) Then
+                    e.BossPhase2Triggered = True
+                    e.Speed *= 1.18F
+                    e.BossAttackCooldown = Math.Min(e.BossAttackCooldown, 0.85F)
+                    _bossShockwaves.Add(New BossShockwaveEffect() With {
+                        .X = e.X,
+                        .Y = e.Y,
+                        .MaxRadius = e.Radius * 3.8F,
+                        .Life = 0.48F,
+                        .MaxLife = 0.48F,
+                        .Color = Color.FromArgb(255, 88, 96)
+                    })
+                    SpawnStarParticles(e.X, e.Y, 22, Color.FromArgb(255, 198, 78), 240.0F, 8.0F)
+                    TriggerScreenShake(0.45F, 11.0F)
+                    SoundManager.PlayBossWarning()
+                    Dim kingLabel As String = If(e.IsFinalBoss, GetCurrentStage().LostbeltKingName.ToUpperInvariant(), "BOSS")
+                    ShowFloatingBanner(String.Format(CultureInfo.InvariantCulture, "PHASE 2: {0} OVERDRIVE!", kingLabel), Color.FromArgb(255, 92, 96), Color.FromArgb(46, 12, 24), 2.4F)
+                End If
+                Dim p2CdMult As Single = If(e.BossPhase2Triggered, 0.72F, 1.0F)
+                Dim p2TelMult As Single = If(e.BossPhase2Triggered, 0.82F, 1.0F)
                 Select Case e.BossAttackState
                     Case BossAttackPhase.Telegraphing
                         If dist > 0.001F Then
@@ -2597,7 +2790,7 @@ Partial Public Class Form1
                             If e.BossAttackType = BossAttackKind.Signature Then
                                 ExecuteBossSignatureAttack(e)
                                 e.BossAttackState = BossAttackPhase.None
-                                e.BossAttackCooldown = If(e.IsFinalBoss, 3.6F, 4.6F)
+                                e.BossAttackCooldown = If(e.IsFinalBoss, 3.6F, 4.6F) * p2CdMult
                             ElseIf e.BossAttackIsDash Then
                                 e.BossAttackState = BossAttackPhase.Executing
                                 e.BossAttackDuration = 0.34F
@@ -2625,7 +2818,7 @@ Partial Public Class Form1
                                 End If
 
                                 e.BossAttackState = BossAttackPhase.None
-                                e.BossAttackCooldown = If(e.IsFinalBoss, 3.6F, 4.6F)
+                                e.BossAttackCooldown = If(e.IsFinalBoss, 3.6F, 4.6F) * p2CdMult
                             End If
                         End If
 
@@ -2661,7 +2854,7 @@ Partial Public Class Form1
                             End If
 
                             e.BossAttackState = BossAttackPhase.None
-                            e.BossAttackCooldown = If(e.IsFinalBoss, 3.8F, 4.8F)
+                            e.BossAttackCooldown = If(e.IsFinalBoss, 3.8F, 4.8F) * p2CdMult
                         End If
 
                     Case Else
@@ -2678,8 +2871,8 @@ Partial Public Class Form1
                                 e.BossAttackType = BossAttackKind.Dash
                                 e.BossAttackIsDash = True
                                 e.BossAttackState = BossAttackPhase.Telegraphing
-                                e.BossAttackDuration = 0.80F
-                                e.BossAttackTimer = 0.80F
+                                e.BossAttackDuration = 0.80F * p2TelMult
+                                e.BossAttackTimer = e.BossAttackDuration
                                 e.BossDashDirX = dx / dist
                                 e.BossDashDirY = dy / dist
                                 Dim dashDist As Single = If(e.IsFinalBoss, 310.0F, 240.0F)
@@ -2690,8 +2883,8 @@ Partial Public Class Form1
                                 e.BossAttackType = BossAttackKind.Blast
                                 e.BossAttackIsDash = False
                                 e.BossAttackState = BossAttackPhase.Telegraphing
-                                e.BossAttackDuration = 0.80F
-                                e.BossAttackTimer = 0.80F
+                                e.BossAttackDuration = 0.80F * p2TelMult
+                                e.BossAttackTimer = e.BossAttackDuration
                                 e.BossTargetX = _player.X
                                 e.BossTargetY = _player.Y
                                 e.BossBlastRadius = If(e.IsFinalBoss, 150.0F, 118.0F)
@@ -2699,8 +2892,8 @@ Partial Public Class Form1
                                 e.BossAttackType = BossAttackKind.Signature
                                 e.BossAttackIsDash = False
                                 e.BossAttackState = BossAttackPhase.Telegraphing
-                                e.BossAttackDuration = 0.85F
-                                e.BossAttackTimer = 0.85F
+                                e.BossAttackDuration = 0.85F * p2TelMult
+                                e.BossAttackTimer = e.BossAttackDuration
                                 e.BossTargetX = e.X
                                 e.BossTargetY = e.Y
                                 e.BossBlastRadius = If(e.IsFinalBoss, 140.0F, 112.0F)
@@ -2732,7 +2925,7 @@ Partial Public Class Form1
                     End If
                     Dim projSpd As Single = 225.0F + Math.Min(80.0F, CSng(GetLevelDifficultyIndex()) * 14.0F + GetEndlessElapsedMinutes() * 10.0F)
                     Dim baseAngle As Single = MathF.Atan2(dy, dx)
-                    If (e.ShotPatternCounter Mod 2 = 0) AndAlso (_elapsedTime >= 45.0F OrElse GetLevelDifficultyIndex() >= 1) Then
+                    If (e.ShotPatternCounter Mod 2 = 0) AndAlso (_elapsedTime >= 135.0F) Then
                         Dim offsets As Single() = {-0.28F, 0.0F, 0.28F}
                         For Each angOff As Single In offsets
                             If _enemyProjectiles.Count >= MaxEnemyProjectiles Then
@@ -2885,10 +3078,17 @@ Partial Public Class Form1
             End If
         Next
 
+        If escapedFous IsNot Nothing Then
+            For ei As Integer = escapedFous.Count - 1 To 0 Step -1
+                _enemies.RemoveAt(escapedFous(ei))
+            Next
+        End If
+
         ' Stronger anti-clumping separation with AABB early-out
-        For i As Integer = 0 To count - 2
+        Dim sepCount As Integer = _enemies.Count
+        For i As Integer = 0 To sepCount - 2
             Dim a As EnemyEntity = _enemies(i)
-            For j As Integer = i + 1 To count - 1
+            For j As Integer = i + 1 To sepCount - 1
                 Dim b As EnemyEntity = _enemies(j)
                 Dim minDist As Single = (a.Radius + b.Radius) * 0.98F
                 Dim dx As Single = b.X - a.X
@@ -2916,6 +3116,9 @@ Partial Public Class Form1
         ' Contact damage check against player (immune during Dash and brief InvulnTimer)
         If _player.InvulnTimer <= 0.0F AndAlso _player.DashTimer <= 0.0F AndAlso _gameState = GameState.Playing Then
             For Each enemy As EnemyEntity In _enemies
+                If enemy.ContactDamage <= 0 Then
+                    Continue For
+                End If
                 Dim dx As Single = _player.X - enemy.X
                 Dim dy As Single = _player.Y - enemy.Y
                 Dim hitDist As Single = (_player.Radius * 0.85F) + enemy.Radius
@@ -3010,12 +3213,12 @@ Partial Public Class Form1
                 _score += 150
             ElseIf roll < 57 Then
                 SpawnSpecialPickup(PickupKind.SuperMagnet, obj.X, obj.Y)
-            ElseIf roll < 70 Then
+            ElseIf roll < 63 Then
                 SpawnSpecialPickup(PickupKind.MiniChest, obj.X, obj.Y)
             Else
                 For i As Integer = 1 To 4
                     Dim ang As Single = CSng(i) * (MathF.PI * 0.5F)
-                    AddExpOrb(obj.X + MathF.Cos(ang) * 14.0F, obj.Y + MathF.Sin(ang) * 14.0F, 18, False)
+                    AddExpOrb(obj.X + MathF.Cos(ang) * 14.0F, obj.Y + MathF.Sin(ang) * 14.0F, 8, False)
                 Next
                 AddNpGauge(10.0F)
                 _score += 300
@@ -3118,13 +3321,13 @@ Partial Public Class Form1
                     _specialPickups.RemoveAt(i)
                     SpawnParticles(item.X, item.Y, 14, Color.FromArgb(165, 225, 255), 195.0F)
                     ShowFloatingBanner("TREASURE CHEST!", Color.FromArgb(145, 225, 255), Color.FromArgb(20, 34, 58), 1.8F)
-                    OpenTreasureChest(2)
+                    OpenTreasureChest(1)
                     Exit For
                 Else
                     _specialPickups.RemoveAt(i)
                     SpawnParticles(item.X, item.Y, 20, Color.FromArgb(255, 218, 78), 220.0F)
                     ShowFloatingBanner("BOSS CHEST!", Color.FromArgb(255, 218, 78), Color.FromArgb(52, 36, 16), 2.0F)
-                    Dim count As Integer = If(_escapePhaseActive OrElse (_playMode = PlayMode.EndlessMode AndAlso (_bossCount Mod 3 = 0)), 5, 3)
+                    Dim count As Integer = If(_escapePhaseActive OrElse (_playMode = PlayMode.EndlessMode AndAlso (_bossCount Mod 3 = 0)), 3, 2)
                     OpenTreasureChest(count)
                     Exit For
                 End If
@@ -3171,15 +3374,41 @@ Partial Public Class Form1
             _highScore.BestEndlessSeconds = Math.Max(_highScore.BestEndlessSeconds, Math.Max(0, CInt(Math.Floor(_elapsedTime))))
         End If
         _isNewRecord = ScoreManager.TryUpdateHighScore(_score, _elapsedTime, _killCount, _highScore)
+        Dim unlockedList As New List(Of MasterServantPairSpec)()
+        _newlyUnlockedStageMessage = String.Empty
         If _playMode = PlayMode.LevelMode Then
             ScoreManager.TryUpdateLevelCleared(_selectedGameLevel, _highScore)
+            Dim clearRes = ScoreManager.RecordLostbeltClear(_highScore, GetCurrentStage())
+            _newlyUnlockedStageMessage = clearRes.NextStageName
+            If clearRes.UnlockedPair IsNot Nothing Then
+                unlockedList.Add(clearRes.UnlockedPair)
+            End If
         End If
-        _lastEarnedQP = ScoreManager.AwardRunQP(_highScore, _score, _killCount, _elapsedTime, True)
-        RecordNewlyUnlockedPairs(ScoreManager.SyncMilestonePairUnlocks(_highScore))
+        _lastEarnedQP = ScoreManager.AwardRunQP(_highScore, _score, _killCount, _elapsedTime, True, GetLostbeltQpMultiplier())
+        Dim milestoneUnlocked As List(Of MasterServantPairSpec) = ScoreManager.SyncMilestonePairUnlocks(_highScore)
+        For Each mp As MasterServantPairSpec In milestoneUnlocked
+            Dim exists As Boolean = False
+            For Each ex As MasterServantPairSpec In unlockedList
+                If String.Equals(ex.Id, mp.Id, StringComparison.OrdinalIgnoreCase) Then
+                    exists = True
+                    Exit For
+                End If
+            Next
+            If Not exists Then
+                unlockedList.Add(mp)
+            End If
+        Next
+        RecordNewlyUnlockedPairs(unlockedList)
+        Dim vicRunPair As MasterServantPairSpec = GetCurrentPair()
+        Dim vicPairLabel As String = GameKeys.GetPairMasterDisplayName(vicRunPair, _highScore.MasterGender).Split(" "c)(0) & " + " & vicRunPair.ServantName.Split(" "c)(0)
+        ScoreManager.RecordRunHistory(_highScore, vicPairLabel, _playMode = PlayMode.EndlessMode, If(_playMode = PlayMode.EndlessMode, "ENDLESS", GetCurrentStage().ChapterCode), _elapsedTime, _killCount, _player.Evolutions.Count, True)
         SoundManager.PlayVictory()
         _gameState = GameState.Victory
         _pressedKeys.Clear()
         _dashRequested = False
+        If _playMode = PlayMode.LevelMode Then
+            StartLostbeltDialogue(True)
+        End If
     End Sub
 
     Private Sub OpenTreasureChest(rewardCount As Integer)
@@ -3317,7 +3546,7 @@ Partial Public Class Form1
     Private Sub TriggerNextLevelUp()
         _player.Exp -= _player.ExpToNext
         _player.Level += 1
-        _player.ExpToNext = 14 + _player.Level * 10 + (_player.Level * _player.Level)
+        _player.ExpToNext = 20 + _player.Level * 18 + CInt(Math.Round(CSng(_player.Level * _player.Level) * 2.6F))
 
         _upgradeOverlayTitle = "LEVEL UP!"
         _upgradeOverlaySubtitle = "Choose an upgrade (Click a card or press 1, 2, 3)"
@@ -3528,6 +3757,7 @@ Partial Public Class Form1
         SpawnStarParticles(_player.X, _player.Y, 26, accentColor, 295.0F, 9.5F, 0.46F)
         SpawnStarParticles(_player.X, _player.Y, 16, Color.FromArgb(255, 244, 162), 240.0F, 8.5F, 0.42F)
         TriggerScreenShake(0.32F, 7.5F)
+        TriggerSlowMotion(0.22F, 0.30F)
         SoundManager.PlayEvolution()
         ShowFloatingBanner("NOBLE PHANTASM EVOLVED: " & title.ToUpperInvariant(), accentColor, Color.FromArgb(46, 28, 14), 2.8F)
         AddDamageText(_player.X, _player.Y - 38.0F, title.ToUpperInvariant() & " AWAKENED!", accentColor, True, 1.35F)
@@ -3688,7 +3918,7 @@ Partial Public Class Form1
         For Each wp As WeatherParticle In _weatherParticles
             wp.Phase += dt * 2.6F
             Dim driftX As Single = wp.VelX + MathF.Sin(wp.Phase) * 14.0F
-            Dim driftY As Single = If(themeId = "babylon" OrElse themeId = "singularity", -wp.VelY * 0.55F, wp.VelY)
+            Dim driftY As Single = If(themeId = "lb2" OrElse themeId = "lb4" OrElse themeId = "lb5" OrElse themeId = "lb7", -wp.VelY * 0.55F, wp.VelY)
 
             wp.X += driftX * dt - camDx * 0.45F
             wp.Y += driftY * dt - camDy * 0.45F

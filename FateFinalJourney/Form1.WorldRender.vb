@@ -19,19 +19,31 @@ Partial Public Class Form1
             For Each wp As WeatherParticle In _weatherParticles
                 Dim a As Integer = Math.Clamp(wp.Alpha, 30, 235)
                 Select Case themeId
-                    Case "chaldea"
+                    Case "lb1"
                         fillBrush.Color = Color.FromArgb(a, 252, 254, 255)
                         g.FillEllipse(fillBrush, wp.X - wp.Size * 0.5F, wp.Y - wp.Size * 0.5F, wp.Size, wp.Size)
                         g.DrawEllipse(outlinePen, wp.X - wp.Size * 0.5F, wp.Y - wp.Size * 0.5F, wp.Size, wp.Size)
-                    Case "avalon"
-                        fillBrush.Color = Color.FromArgb(a, 255, 212, 224)
+                    Case "lb2"
+                        Dim isFlameMote As Boolean = (CInt(Math.Floor(wp.Phase * 2.0F)) Mod 2 = 0)
+                        fillBrush.Color = If(isFlameMote, Color.FromArgb(a, 255, 142, 78), Color.FromArgb(a, 210, 242, 255))
+                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.45F, wp.Y - wp.Size * 0.45F, wp.Size * 0.95F, wp.Size * 0.95F)
+                    Case "lb3"
+                        Dim isGoldPetal As Boolean = (wp.Alpha Mod 3 = 0)
+                        fillBrush.Color = If(isGoldPetal, Color.FromArgb(a, 255, 208, 92), Color.FromArgb(a, 255, 118, 142))
+                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.55F, wp.Y - wp.Size * 0.35F, wp.Size * 1.15F, wp.Size * 0.72F)
+                    Case "lb4"
+                        Dim isChakraGold As Boolean = (wp.Alpha Mod 2 = 0)
+                        fillBrush.Color = If(isChakraGold, Color.FromArgb(a, 255, 210, 96), Color.FromArgb(a, 210, 140, 255))
+                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.45F, wp.Y - wp.Size * 0.45F, wp.Size * 0.92F, wp.Size * 0.92F)
+                    Case "lb5"
+                        fillBrush.Color = Color.FromArgb(a, 215, 246, 255)
+                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.5F, wp.Y - wp.Size * 0.5F, wp.Size, wp.Size)
+                    Case "lb6"
+                        fillBrush.Color = Color.FromArgb(a, 165, 248, 224)
                         g.FillEllipse(fillBrush, wp.X - wp.Size * 0.55F, wp.Y - wp.Size * 0.35F, wp.Size * 1.2F, wp.Size * 0.72F)
-                    Case "babylon"
-                        fillBrush.Color = Color.FromArgb(a, 255, 208, 92)
-                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.45F, wp.Y - wp.Size * 0.45F, wp.Size * 0.9F, wp.Size * 0.9F)
-                    Case "singularity"
-                        fillBrush.Color = Color.FromArgb(a, 215, 138, 255)
-                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.45F, wp.Y - wp.Size * 0.45F, wp.Size * 0.9F, wp.Size * 0.9F)
+                    Case "lb7"
+                        fillBrush.Color = Color.FromArgb(a, 255, 216, 84)
+                        g.FillEllipse(fillBrush, wp.X - wp.Size * 0.48F, wp.Y - wp.Size * 0.48F, wp.Size * 0.96F, wp.Size * 0.96F)
                     Case Else
                         fillBrush.Color = Color.FromArgb(CInt(a * 0.75F), 145, 205, 255)
                         g.FillEllipse(fillBrush, wp.X - wp.Size * 0.45F, wp.Y - wp.Size * 0.45F, wp.Size * 0.9F, wp.Size * 0.9F)
@@ -146,6 +158,20 @@ Partial Public Class Form1
                 g.DrawRectangle(innerRimPen, 8.0F, 8.0F, CSng(ClientSize.Width) - 16.0F, CSng(ClientSize.Height) - 16.0F)
             End Using
         End If
+        If _gameState = GameState.Playing AndAlso _useCursorAim AndAlso Not _storyDialogueActive Then
+            Using retOuter As New Pen(Color.FromArgb(205, 255, 224, 86), 1.8F),
+                  retInner As New Pen(Color.FromArgb(225, 118, 232, 255), 1.4F),
+                  retDot As New SolidBrush(Color.FromArgb(245, 255, 234, 120))
+                Dim rx As Single = _mousePos.X
+                Dim ry As Single = _mousePos.Y
+                g.DrawEllipse(retOuter, rx - 13.0F, ry - 13.0F, 26.0F, 26.0F)
+                g.DrawLine(retInner, rx - 18.0F, ry, rx - 6.0F, ry)
+                g.DrawLine(retInner, rx + 6.0F, ry, rx + 18.0F, ry)
+                g.DrawLine(retInner, rx, ry - 18.0F, rx, ry - 6.0F)
+                g.DrawLine(retInner, rx, ry + 6.0F, rx, ry + 18.0F)
+                g.FillEllipse(retDot, rx - 2.5F, ry - 2.5F, 5.0F, 5.0F)
+            End Using
+        End If
         DrawHud(g)
         If _battleStartBannerTimer > 0.0F AndAlso _gameState = GameState.Playing Then
             DrawBattleStartBanner(g)
@@ -166,6 +192,10 @@ Partial Public Class Form1
             Case GameState.Victory
                 DrawVictoryOverlay(g)
         End Select
+
+        If _storyDialogueActive AndAlso (_gameState = GameState.Playing OrElse _gameState = GameState.Victory) Then
+            DrawStoryDialogueOverlay(g)
+        End If
 
         If _showRecipeModal AndAlso (_gameState = GameState.Paused OrElse _gameState = GameState.LevelUp) Then
             DrawEvolutionRecipeModal(g)
@@ -190,27 +220,20 @@ Partial Public Class Form1
             cg.SmoothingMode = SmoothingMode.None
             cg.PixelOffsetMode = PixelOffsetMode.Default
 
-            If AssetManager.BackgroundImage IsNot Nothing AndAlso _selectedStageIndex = 0 Then
-                cg.DrawImage(AssetManager.BackgroundImage, 0, 0, StageTileSize, StageTileSize)
-                Using veilBrush As New SolidBrush(Color.FromArgb(120, 10, 12, 20))
-                    cg.FillRectangle(veilBrush, 0, 0, StageTileSize, StageTileSize)
-                End Using
-            Else
-                Using bgBrush As New SolidBrush(theme.BaseColor),
-                      tileBrush As New SolidBrush(theme.TileColor)
-                    cg.FillRectangle(bgBrush, 0, 0, StageTileSize, StageTileSize)
+            Using bgBrush As New SolidBrush(theme.BaseColor),
+                  tileBrush As New SolidBrush(theme.TileColor)
+                cg.FillRectangle(bgBrush, 0, 0, StageTileSize, StageTileSize)
 
-                    ' Checkerboard flagstones / terrain patches
-                    Dim block As Integer = GridCellSize * 2
-                    For y As Integer = 0 To StageTileSize - 1 Step block
-                        For x As Integer = 0 To StageTileSize - 1 Step block
-                            If ((x \ block) + (y \ block)) Mod 2 = 0 Then
-                                cg.FillRectangle(tileBrush, x + 2, y + 2, block - 4, block - 4)
-                            End If
-                        Next
+                ' Checkerboard flagstones / terrain patches
+                Dim block As Integer = GridCellSize * 2
+                For y As Integer = 0 To StageTileSize - 1 Step block
+                    For x As Integer = 0 To StageTileSize - 1 Step block
+                        If ((x \ block) + (y \ block)) Mod 2 = 0 Then
+                            cg.FillRectangle(tileBrush, x + 2, y + 2, block - 4, block - 4)
+                        End If
                     Next
-                End Using
-            End If
+                Next
+            End Using
 
             ' Sharp 1px/2px grid lines without anti-alias blur
             Using minorPen As New Pen(theme.GridMinorColor, 1.0F),
@@ -231,7 +254,7 @@ Partial Public Class Form1
             ' Stage-specific seamless terrain motifs with anti-aliasing
             cg.SmoothingMode = SmoothingMode.AntiAlias
             Select Case theme.Id
-                Case "chaldea"
+                Case "lb1"
                     Using baseSnow As New SolidBrush(Color.FromArgb(204, 214, 232)),
                           driftBrush As New SolidBrush(Color.FromArgb(170, 234, 240, 250)),
                           shadowSnowBrush As New SolidBrush(Color.FromArgb(120, 152, 168, 198)),
@@ -257,7 +280,59 @@ Partial Public Class Form1
                         Next
                     End Using
 
-                Case "avalon"
+                Case "lb2"
+                    Using frostCrackPen As New Pen(Color.FromArgb(75, theme.AccentColor), 1.6F),
+                          flameVeinPen As New Pen(Color.FromArgb(72, theme.DecorColor), 1.8F),
+                          runeGlow As New SolidBrush(Color.FromArgb(40, theme.AccentColor))
+                        cg.DrawLine(frostCrackPen, 22, 46, 118, 112)
+                        cg.DrawLine(frostCrackPen, 248, 210, 344, 286)
+                        cg.DrawLine(flameVeinPen, 212, 32, 312, 118)
+                        cg.DrawLine(flameVeinPen, 48, 250, 168, 338)
+                        cg.FillEllipse(runeGlow, 168, 168, 48, 48)
+                    End Using
+
+                Case "lb3"
+                    Using lacqPen As New Pen(Color.FromArgb(72, theme.AccentColor), 1.5F),
+                          plumBrush As New SolidBrush(Color.FromArgb(52, theme.DecorColor))
+                        For y As Integer = 0 To StageTileSize - 1 Step 192
+                            For x As Integer = 0 To StageTileSize - 1 Step 192
+                                cg.DrawRectangle(lacqPen, x + 12, y + 12, 168, 168)
+                                cg.DrawRectangle(lacqPen, x + 26, y + 26, 140, 140)
+                                cg.FillEllipse(plumBrush, x + 84, y + 84, 24, 24)
+                            Next
+                        Next
+                    End Using
+
+                Case "lb4"
+                    Using riftPen As New Pen(Color.FromArgb(78, theme.DecorColor), 1.6F),
+                          lotusPen As New Pen(Color.FromArgb(65, theme.AccentColor), 1.4F),
+                          starBrush As New SolidBrush(Color.FromArgb(145, theme.AccentColor))
+                        cg.DrawEllipse(lotusPen, 112, 112, 160, 160)
+                        cg.DrawEllipse(riftPen, 146, 146, 92, 92)
+                        For i As Integer = 0 To 11
+                            Dim sx As Integer = (i * 113 + 31) Mod StageTileSize
+                            Dim sy As Integer = (i * 79 + 19) Mod StageTileSize
+                            cg.FillEllipse(starBrush, sx, sy, 4, 4)
+                        Next
+                    End Using
+
+                Case "lb5"
+                    Using marblePen As New Pen(Color.FromArgb(72, theme.AccentColor), 1.5F),
+                          starBrush As New SolidBrush(Color.FromArgb(120, theme.DecorColor))
+                        For y As Integer = 0 To StageTileSize - 1 Step 192
+                            For x As Integer = 0 To StageTileSize - 1 Step 192
+                                cg.DrawRectangle(marblePen, x + 10, y + 10, 172, 172)
+                                cg.DrawEllipse(marblePen, x + 64, y + 64, 64, 64)
+                            Next
+                        Next
+                        For i As Integer = 0 To 9
+                            Dim sx As Integer = (i * 97 + 23) Mod StageTileSize
+                            Dim sy As Integer = (i * 131 + 17) Mod StageTileSize
+                            cg.FillEllipse(starBrush, sx, sy, 3, 3)
+                        Next
+                    End Using
+
+                Case "lb6"
                     Using grassPen As New Pen(Color.FromArgb(80, theme.AccentColor), 1.6F),
                           petalBrush As New SolidBrush(Color.FromArgb(110, theme.DecorColor))
                         For i As Integer = 0 To 11
@@ -271,28 +346,14 @@ Partial Public Class Form1
                         Next
                     End Using
 
-                Case "babylon"
-                    Using inlayPen As New Pen(Color.FromArgb(65, theme.AccentColor), 1.4F),
-                          motifBrush As New SolidBrush(Color.FromArgb(45, theme.DecorColor))
+                Case "lb7"
+                    Using sunPen As New Pen(Color.FromArgb(72, theme.AccentColor), 1.5F),
+                          jadeBrush As New SolidBrush(Color.FromArgb(52, theme.DecorColor))
                         For y As Integer = 0 To StageTileSize - 1 Step 192
                             For x As Integer = 0 To StageTileSize - 1 Step 192
-                                cg.DrawRectangle(inlayPen, x + 10, y + 10, 172, 172)
-                                cg.FillEllipse(motifBrush, x + 84, y + 84, 24, 24)
+                                cg.DrawPolygon(sunPen, {New PointF(x + 96, y + 18), New PointF(x + 174, y + 96), New PointF(x + 96, y + 174), New PointF(x + 18, y + 96)})
+                                cg.FillEllipse(jadeBrush, x + 84, y + 84, 24, 24)
                             Next
-                        Next
-                    End Using
-
-                Case "singularity"
-                    Using riftPen As New Pen(Color.FromArgb(75, theme.DecorColor), 1.8F),
-                          starBrush As New SolidBrush(Color.FromArgb(145, theme.AccentColor))
-                        cg.DrawLine(riftPen, 28, 40, 130, 118)
-                        cg.DrawLine(riftPen, 130, 118, 172, 224)
-                        cg.DrawLine(riftPen, 240, 62, 326, 152)
-                        cg.DrawLine(riftPen, 82, 290, 214, 342)
-                        For i As Integer = 0 To 15
-                            Dim sx As Integer = (i * 113 + 31) Mod StageTileSize
-                            Dim sy As Integer = (i * 79 + 19) Mod StageTileSize
-                            cg.FillEllipse(starBrush, sx, sy, 4, 4)
                         Next
                     End Using
 
@@ -365,7 +426,7 @@ Partial Public Class Form1
         Dim viewTop As Single = _cameraY - 200.0F
         Dim viewBottom As Single = _cameraY + CSng(ClientSize.Height) + 200.0F
 
-        If theme.Id = "chaldea" Then
+        If theme.Id = "lb1" Then
             Using outlinePen As New Pen(Color.FromArgb(42, 50, 68), 2.2F),
                   rockBrush As New SolidBrush(Color.FromArgb(90, 100, 122)),
                   shadeBrush As New SolidBrush(Color.FromArgb(143, 155, 184)),
@@ -442,14 +503,22 @@ Partial Public Class Form1
         Dim cullTop As Single = _cameraY - 40.0F
         Dim cullBottom As Single = _cameraY + CSng(ClientSize.Height) + 40.0F
 
-        Dim diamond(3) As PointF
-        Using healGlowBrush As New SolidBrush(Color.FromArgb(75, 80, 245, 145)),
-              healCoreBrush As New SolidBrush(Color.FromArgb(90, 235, 138)),
+        Dim appleIcon As Bitmap = AssetManager.GetItemIcon(GameKeys.ConsumableGoldenApple)
+        Dim flameOuter(4) As PointF
+        Dim flameInner(4) As PointF
+        Using healGlowBrush As New SolidBrush(Color.FromArgb(88, 255, 206, 72)),
+              appleCoreBrush As New SolidBrush(Color.FromArgb(255, 214, 62)),
+              appleRimPen As New Pen(Color.FromArgb(235, 138, 82, 14), 1.3F),
+              appleLeafBrush As New SolidBrush(Color.FromArgb(84, 224, 118)),
+              appleStemPen As New Pen(Color.FromArgb(128, 78, 36), 1.6F),
               whiteBrush As New SolidBrush(Color.White),
-              smallGlowBrush As New SolidBrush(Color.FromArgb(70, 88, 198, 255)),
-              smallCoreBrush As New SolidBrush(Color.FromArgb(88, 198, 255)),
-              largeGlowBrush As New SolidBrush(Color.FromArgb(70, 255, 208, 78)),
-              largeCoreBrush As New SolidBrush(Color.FromArgb(255, 208, 78))
+              bronzeGlowBrush As New SolidBrush(Color.FromArgb(72, 242, 152, 68)),
+              bronzeBodyBrush As New SolidBrush(Color.FromArgb(245, 162, 74)),
+              silverGlowBrush As New SolidBrush(Color.FromArgb(78, 92, 218, 255)),
+              silverBodyBrush As New SolidBrush(Color.FromArgb(108, 226, 255)),
+              goldGlowBrush As New SolidBrush(Color.FromArgb(88, 255, 218, 72)),
+              goldBodyBrush As New SolidBrush(Color.FromArgb(255, 218, 72)),
+              innerCoreBrush As New SolidBrush(Color.FromArgb(235, 255, 252, 232))
 
             For Each orb As ExpOrbEntity In _expOrbs
                 If orb.X < cullLeft OrElse orb.X > cullRight OrElse orb.Y < cullTop OrElse orb.Y > cullBottom Then
@@ -460,20 +529,39 @@ Partial Public Class Form1
                 Dim cy As Single = orb.Y + bobY
 
                 If orb.IsHeal Then
-                    g.FillEllipse(healGlowBrush, orb.X - 11.0F, cy - 11.0F, 22.0F, 22.0F)
-                    g.FillEllipse(healCoreBrush, orb.X - 7.5F, cy - 7.5F, 15.0F, 15.0F)
-                    g.FillRectangle(whiteBrush, orb.X - 4.0F, cy - 1.3F, 8.0F, 2.6F)
-                    g.FillRectangle(whiteBrush, orb.X - 1.3F, cy - 4.0F, 2.6F, 8.0F)
+                    g.FillEllipse(healGlowBrush, orb.X - 13.0F, cy - 13.0F, 26.0F, 26.0F)
+                    If appleIcon IsNot Nothing Then
+                        g.DrawImage(appleIcon, orb.X - 9.0F, cy - 9.0F, 18.0F, 18.0F)
+                    Else
+                        g.FillEllipse(appleCoreBrush, orb.X - 7.5F, cy - 6.0F, 15.0F, 14.0F)
+                        g.DrawEllipse(appleRimPen, orb.X - 7.5F, cy - 6.0F, 15.0F, 14.0F)
+                        g.DrawLine(appleStemPen, orb.X, cy - 5.5F, orb.X + 1.5F, cy - 9.5F)
+                        g.FillEllipse(appleLeafBrush, orb.X + 1.0F, cy - 10.0F, 6.0F, 3.6F)
+                        g.FillEllipse(whiteBrush, orb.X - 4.0F, cy - 3.5F, 3.5F, 3.5F)
+                    End If
                 Else
-                    Dim isLarge As Boolean = (orb.Value >= 15)
-                    Dim r As Single = If(isLarge, 7.8F, 5.8F)
-                    diamond(0) = New PointF(orb.X, cy - r)
-                    diamond(1) = New PointF(orb.X + r * 0.8F, cy)
-                    diamond(2) = New PointF(orb.X, cy + r)
-                    diamond(3) = New PointF(orb.X - r * 0.8F, cy)
+                    Dim sway As Single = MathF.Sin(orb.BobPhase * 2.3F) * 2.0F
+                    Dim isGold As Boolean = (orb.Value >= 12)
+                    Dim isSilver As Boolean = (Not isGold AndAlso orb.Value >= 7)
+                    Dim r As Single = If(isGold, 8.8F, If(isSilver, 7.2F, 6.2F))
 
-                    g.FillEllipse(If(isLarge, largeGlowBrush, smallGlowBrush), orb.X - r * 1.4F, cy - r * 1.4F, r * 2.8F, r * 2.8F)
-                    g.FillPolygon(If(isLarge, largeCoreBrush, smallCoreBrush), diamond)
+                    flameOuter(0) = New PointF(orb.X + sway, cy - r * 1.45F)
+                    flameOuter(1) = New PointF(orb.X + r * 0.88F, cy - r * 0.12F)
+                    flameOuter(2) = New PointF(orb.X + r * 0.45F, cy + r * 0.86F)
+                    flameOuter(3) = New PointF(orb.X - r * 0.45F, cy + r * 0.86F)
+                    flameOuter(4) = New PointF(orb.X - r * 0.88F, cy - r * 0.12F)
+
+                    flameInner(0) = New PointF(orb.X + sway * 0.55F, cy - r * 0.72F)
+                    flameInner(1) = New PointF(orb.X + r * 0.44F, cy + r * 0.05F)
+                    flameInner(2) = New PointF(orb.X + r * 0.22F, cy + r * 0.52F)
+                    flameInner(3) = New PointF(orb.X - r * 0.22F, cy + r * 0.52F)
+                    flameInner(4) = New PointF(orb.X - r * 0.44F, cy + r * 0.05F)
+
+                    Dim gBrush As SolidBrush = If(isGold, goldGlowBrush, If(isSilver, silverGlowBrush, bronzeGlowBrush))
+                    Dim bBrush As SolidBrush = If(isGold, goldBodyBrush, If(isSilver, silverBodyBrush, bronzeBodyBrush))
+                    g.FillEllipse(gBrush, orb.X - r * 1.35F, cy - r * 1.25F, r * 2.7F, r * 2.6F)
+                    g.FillPolygon(bBrush, flameOuter)
+                    g.FillPolygon(innerCoreBrush, flameInner)
                 End If
             Next
         End Using
@@ -806,10 +894,8 @@ Partial Public Class Form1
               ringPen As New Pen(Color.FromArgb(235, 160, 252, 255), 3.0F),
               swirlPen As New Pen(Color.FromArgb(215, 255, 255, 255), 2.4F),
               chargePen As New Pen(Color.FromArgb(245, 255, 224, 82), 5.0F),
-              pinFont As New Font("Segoe UI", 8.0F, FontStyle.Bold),
               pinBrush As New SolidBrush(Color.FromArgb(220, 14, 34, 48)),
-              pinText As New SolidBrush(Color.FromArgb(135, 252, 255)),
-              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+              pinText As New SolidBrush(Color.FromArgb(135, 252, 255))
             g.FillEllipse(outerGlow, _escapePortal.X - outerR, _escapePortal.Y - outerR, outerR * 2.0F, outerR * 2.0F)
             g.FillEllipse(innerGlow, _escapePortal.X - r * 0.65F, _escapePortal.Y - r * 0.65F, r * 1.3F, r * 1.3F)
             g.DrawEllipse(ringPen, _escapePortal.X - r, _escapePortal.Y - r, r * 2.0F, r * 2.0F)
@@ -827,7 +913,7 @@ Partial Public Class Form1
             Dim pinRect As New RectangleF(_escapePortal.X - 42.0F, pinY, 84.0F, 18.0F)
             g.FillRectangle(pinBrush, pinRect)
             g.DrawRectangle(ringPen, pinRect.X, pinRect.Y, pinRect.Width, pinRect.Height)
-            g.DrawString("ESCAPE!", pinFont, pinText, pinRect, centerFmt)
+            g.DrawString("ESCAPE!", _worldPinFont, pinText, pinRect, _fmtCenter)
         End Using
     End Sub
 
@@ -1057,6 +1143,7 @@ Partial Public Class Form1
               tankRingPen As New Pen(Color.FromArgb(215, 165, 95, 245), 2.8F),
               rangedRingPen As New Pen(Color.FromArgb(215, 235, 78, 215), 2.2F),
               bossRingPen As New Pen(Color.FromArgb(235, 255, 70, 105), 3.4F),
+              fouRingPen As New Pen(Color.FromArgb(240, 255, 224, 82), 2.8F),
               bossGoldPen As New Pen(Color.FromArgb(200, 255, 212, 85), 2.2F),
               flashOverlayBrush As New SolidBrush(Color.FromArgb(145, 255, 86, 52)),
               iceFillBrush As New SolidBrush(Color.FromArgb(110, 115, 235, 255)),
@@ -1081,6 +1168,7 @@ Partial Public Class Form1
                     Case EnemyKind.Tank : ringPen = tankRingPen
                     Case EnemyKind.Ranged : ringPen = rangedRingPen
                     Case EnemyKind.Boss : ringPen = bossRingPen
+                    Case EnemyKind.FouRunner : ringPen = fouRingPen
                     Case Else : ringPen = normalRingPen
                 End Select
 
@@ -1195,6 +1283,35 @@ Partial Public Class Form1
                                 g.FillEllipse(orbBrush, r * 0.55F, -r * 0.35F, 8.0F, 8.0F)
                             End Using
 
+                        Case EnemyKind.FouRunner
+                            Dim furCol As Color = If(isFlashing, Color.White, Color.FromArgb(248, 248, 255))
+                            Dim earTipCol As Color = If(isFlashing, Color.White, Color.FromArgb(215, 206, 235))
+                            Dim r As Single = enemy.Radius * 0.92F
+                            Using furBr As New SolidBrush(furCol),
+                                  earBr As New SolidBrush(earTipCol),
+                                  eyeBr As New SolidBrush(Color.FromArgb(235, 62, 118)),
+                                  goldGemBr As New SolidBrush(Color.FromArgb(255, 216, 72)),
+                                  outlinePen As New Pen(Color.FromArgb(32, 26, 46), 1.8F)
+                                ' Fluffy tail
+                                g.FillEllipse(furBr, -r * 1.15F, -r * 0.25F, r * 0.72F, r * 0.68F)
+                                g.DrawEllipse(outlinePen, -r * 1.15F, -r * 0.25F, r * 0.72F, r * 0.68F)
+                                ' Body + chest fluff
+                                g.FillEllipse(furBr, -r * 0.85F, -r * 0.45F, r * 1.70F, r * 1.28F)
+                                g.DrawEllipse(outlinePen, -r * 0.85F, -r * 0.45F, r * 1.70F, r * 1.28F)
+                                ' Long squirrel-cat Fou ears
+                                g.FillEllipse(earBr, -r * 0.55F, -r * 1.45F, r * 0.46F, r * 0.95F)
+                                g.DrawEllipse(outlinePen, -r * 0.55F, -r * 1.45F, r * 0.46F, r * 0.95F)
+                                g.FillEllipse(earBr, r * 0.12F, -r * 1.45F, r * 0.46F, r * 0.95F)
+                                g.DrawEllipse(outlinePen, r * 0.12F, -r * 1.45F, r * 0.46F, r * 0.95F)
+                                ' Head
+                                g.FillEllipse(furBr, -r * 0.65F, -r * 0.92F, r * 1.32F, r * 1.05F)
+                                g.DrawEllipse(outlinePen, -r * 0.65F, -r * 0.92F, r * 1.32F, r * 1.05F)
+                                ' Cute ruby eyes & golden crown charm
+                                g.FillEllipse(eyeBr, r * 0.05F, -r * 0.52F, 4.5F, 5.2F)
+                                g.FillEllipse(eyeBr, r * 0.36F, -r * 0.52F, 4.5F, 5.2F)
+                                g.FillEllipse(goldGemBr, -3.0F, -r * 1.06F, 7.0F, 7.0F)
+                            End Using
+
                         Case Else
                             Dim bodyCol As Color = If(isFlashing, Color.White, Color.FromArgb(206, 70, 96))
                             Dim r As Single = enemy.Radius
@@ -1238,6 +1355,18 @@ Partial Public Class Form1
                         g.FillRectangle(hpFillBrush, barX, barY, barW * ratio, 8.0F)
                     End If
                     g.DrawRectangle(hpOutlinePen, barX, barY, barW, 8.0F)
+                ElseIf enemy.Kind = EnemyKind.FouRunner Then
+                    Dim barW As Single = enemy.Radius * 2.1F
+                    Dim barX As Single = enemy.X - barW * 0.5F
+                    Dim barY As Single = enemy.Y - enemy.Radius - 22.0F
+                    Dim ratio As Single = Math.Clamp(CSng(enemy.HP) / CSng(Math.Max(1, enemy.MaxHP)), 0.0F, 1.0F)
+                    g.FillRectangle(hpTrackBrush, barX, barY, barW, 5.0F)
+                    If ratio > 0.0F Then
+                        Using goldBarBr As New SolidBrush(Color.FromArgb(255, 218, 72))
+                            g.FillRectangle(goldBarBr, barX, barY, barW * ratio, 5.0F)
+                        End Using
+                    End If
+                    g.DrawString("FOU!", _worldPinFont, Brushes.Gold, enemy.X, barY - 12.0F, _fmtTopCenter)
                 ElseIf enemy.HP < enemy.MaxHP Then
                     Dim barW As Single = enemy.Radius * 1.8F
                     Dim barX As Single = enemy.X - barW * 0.5F
@@ -1900,15 +2029,13 @@ Partial Public Class Form1
                               pilBrush As New SolidBrush(Color.FromArgb(alpha, proj.ColorPrimary)),
                               pilPen As New Pen(Color.FromArgb(alpha, 52, 36, 48), 2.0F),
                               pilRim As New Pen(Color.FromArgb(alpha, Color.White), 1.6F),
-                              pilTxtBrush As New SolidBrush(Color.FromArgb(alpha, proj.ColorSecondary)),
-                              pilFont As New Font("Segoe UI", 8.2F, FontStyle.Bold),
-                              pilFmt As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+                              pilTxtBrush As New SolidBrush(Color.FromArgb(alpha, proj.ColorSecondary))
                             g.FillEllipse(pilGlow, -pw * 0.72F, -ph * 0.85F, pw * 1.44F, ph * 1.70F)
                             Dim pilRect As New RectangleF(-pw * 0.5F, -ph * 0.5F, pw, ph)
                             g.FillRectangle(pilBrush, pilRect)
                             g.DrawRectangle(pilPen, pilRect.X, pilRect.Y, pilRect.Width, pilRect.Height)
                             g.DrawRectangle(pilRim, pilRect.X + 2.5F, pilRect.Y + 2.5F, pilRect.Width - 5.0F, pilRect.Height - 5.0F)
-                            g.DrawString(pilLabel, pilFont, pilTxtBrush, pilRect, pilFmt)
+                            g.DrawString(pilLabel, _worldPillowFont, pilTxtBrush, pilRect, _fmtCenter)
                         End Using
                     Else
                         Dim r As Single = proj.Radius * 1.08F
@@ -2062,10 +2189,7 @@ Partial Public Class Form1
         Dim cullTop As Single = _cameraY - 80.0F
         Dim cullBottom As Single = _cameraY + CSng(ClientSize.Height) + 80.0F
 
-        Using normalFont As New Font("Segoe UI", 9.5F, FontStyle.Bold),
-              bigFont As New Font("Segoe UI", 11.5F, FontStyle.Bold),
-              centerFmt As New StringFormat() With {.Alignment = StringAlignment.Center},
-              shadowBrush As New SolidBrush(Color.Black),
+        Using shadowBrush As New SolidBrush(Color.Black),
               textBrush As New SolidBrush(Color.White)
             For Each txt As DamageTextEntity In _damageTexts
                 If txt.X < cullLeft OrElse txt.X > cullRight OrElse txt.Y < cullTop OrElse txt.Y > cullBottom Then
@@ -2073,15 +2197,15 @@ Partial Public Class Form1
                 End If
                 Dim ratio As Single = Math.Clamp(txt.Life / txt.MaxLife, 0.0F, 1.0F)
                 Dim alpha As Integer = CInt(Math.Round(255.0F * ratio))
-                Dim f As Font = If(txt.IsCritOrBig, bigFont, normalFont)
+                Dim f As Font = If(txt.IsCritOrBig, _dmgBigFont, _dmgNormalFont)
 
                 shadowBrush.Color = Color.FromArgb(alpha, 12, 14, 22)
                 textBrush.Color = Color.FromArgb(alpha, txt.Color)
-                g.DrawString(txt.Text, f, shadowBrush, txt.X - 1.0F, txt.Y, centerFmt)
-                g.DrawString(txt.Text, f, shadowBrush, txt.X + 1.0F, txt.Y, centerFmt)
-                g.DrawString(txt.Text, f, shadowBrush, txt.X, txt.Y - 1.0F, centerFmt)
-                g.DrawString(txt.Text, f, shadowBrush, txt.X, txt.Y + 1.0F, centerFmt)
-                g.DrawString(txt.Text, f, textBrush, txt.X, txt.Y, centerFmt)
+                g.DrawString(txt.Text, f, shadowBrush, txt.X - 1.0F, txt.Y, _fmtTopCenter)
+                g.DrawString(txt.Text, f, shadowBrush, txt.X + 1.0F, txt.Y, _fmtTopCenter)
+                g.DrawString(txt.Text, f, shadowBrush, txt.X, txt.Y - 1.0F, _fmtTopCenter)
+                g.DrawString(txt.Text, f, shadowBrush, txt.X, txt.Y + 1.0F, _fmtTopCenter)
+                g.DrawString(txt.Text, f, textBrush, txt.X, txt.Y, _fmtTopCenter)
             Next
         End Using
     End Sub

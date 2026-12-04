@@ -22,8 +22,13 @@ x86/
 *.ogg
 *.OGG
 
-# Local runtime data & OS files
+# Local runtime data, publish outputs, reports & OS files
 highscore.txt
+highscore.txt.bak
+*.bak
+publish/
+laporan/
+*.zip
 Thumbs.db
 Desktop.ini
 .DS_Store

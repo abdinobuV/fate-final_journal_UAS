@@ -33,6 +33,7 @@ Public Enum EnemyKind
     Tank
     Ranged
     Boss
+    FouRunner
 End Enum
 
 Public Enum CrateKind
@@ -173,8 +174,15 @@ End Class
 
 Public Class StageTheme
     Public Property Id As String
+    Public Property LostbeltNumber As Integer = 1
+    Public Property ChapterCode As String = "LB1"
     Public Property Name As String
     Public Property Subtitle As String
+    Public Property LostbeltKingName As String = String.Empty
+    Public Property LostbeltKingTitle As String = String.Empty
+    Public Property BossSpriteStem As String = String.Empty
+    Public Property UnlockCostQP As Integer = 0
+    Public Property RewardPairId As String = String.Empty
     Public Property BaseColor As Color
     Public Property TileColor As Color
     Public Property GridMinorColor As Color
@@ -223,6 +231,14 @@ Public Class MissionSpec
     Public Property TargetValue As Integer = 1
     Public Property RewardQP As Integer = 100
     Public Property AccentColor As Color = Color.Gold
+End Class
+
+Public Class QuestDifficultyTier
+    Public Property Level As Integer = 10
+    Public Property RankEn As String = String.Empty
+    Public Property RankId As String = String.Empty
+    Public Property StarsLabel As String = "★"
+    Public Property IsGrailTier As Boolean = False
 End Class
 
 Public Module GameKeys
@@ -432,9 +448,9 @@ Public Module GameKeys
             .NpEffectEn = "AoE Blizzard + Freezes enemies (4.5s) & slows Bosses (2.2s).",
             .NpEffectId = "Badai Es AoE + Bekukan musuh (4.5d) & perlambat Boss (2.2d).",
             .UnlockCostQP = 400,
-            .UnlockConditionKey = "stage_1",
-            .UnlockDescEn = "Clear Stage 1 or Unlock for 400 QP",
-            .UnlockDescId = "Selesaikan Stage 1 atau Buka 400 QP"
+            .UnlockConditionKey = "clear_lb1",
+            .UnlockDescEn = "Clear LB1 Anastasia or Unlock for 400 QP",
+            .UnlockDescId = "Selesaikan LB1 Anastasia atau Buka 400 QP"
         },
         New MasterServantPairSpec() With {
             .Id = "lb2_ophelia",
@@ -460,9 +476,9 @@ Public Module GameKeys
             .NpEffectEn = "Colossal twin sword burst + 1.6x Bonus Damage against Bosses.",
             .NpEffectId = "Tebasan ganda raksasa + Bonus Damage 1.6x ke Boss.",
             .UnlockCostQP = 600,
-            .UnlockConditionKey = "stage_2",
-            .UnlockDescEn = "Clear Stage 2 or Unlock for 600 QP",
-            .UnlockDescId = "Selesaikan Stage 2 atau Buka 600 QP"
+            .UnlockConditionKey = "clear_lb2",
+            .UnlockDescEn = "Clear LB2 Götterdämmerung or Unlock for 600 QP",
+            .UnlockDescId = "Selesaikan LB2 Götterdämmerung atau Buka 600 QP"
         },
         New MasterServantPairSpec() With {
             .Id = "lb3_hinako",
@@ -488,9 +504,9 @@ Public Module GameKeys
             .NpEffectEn = "AoE Shockwave + Triggers 6.0s Frenzy (+35% ATK & +20% Speed).",
             .NpEffectId = "Ledakan AoE + Frenzy 6.0d (+35% ATK & +20% Kecepatan).",
             .UnlockCostQP = 850,
-            .UnlockConditionKey = "stage_3",
-            .UnlockDescEn = "Clear Stage 3 or Unlock for 850 QP",
-            .UnlockDescId = "Selesaikan Stage 3 atau Buka 850 QP"
+            .UnlockConditionKey = "clear_lb3",
+            .UnlockDescEn = "Clear LB3 SIN or Unlock for 850 QP",
+            .UnlockDescId = "Selesaikan LB3 SIN atau Buka 850 QP"
         },
         New MasterServantPairSpec() With {
             .Id = "lb4_pepe",
@@ -516,9 +532,9 @@ Public Module GameKeys
             .NpEffectEn = "AoE Blaze + Calls 12 instant chain-lightning strikes on nearby foes.",
             .NpEffectId = "Api AoE + Memanggil 12 sambaran petir berantai instan.",
             .UnlockCostQP = 1100,
-            .UnlockConditionKey = "stage_4",
-            .UnlockDescEn = "Clear Stage 4 or Unlock for 1,100 QP",
-            .UnlockDescId = "Selesaikan Stage 4 atau Buka 1.100 QP"
+            .UnlockConditionKey = "clear_lb4",
+            .UnlockDescEn = "Clear LB4 Yuga Kshetra or Unlock for 1,100 QP",
+            .UnlockDescId = "Selesaikan LB4 Yuga Kshetra atau Buka 1.100 QP"
         },
         New MasterServantPairSpec() With {
             .Id = "lb5_wodime",
@@ -545,9 +561,9 @@ Public Module GameKeys
             .NpEffectEn = "3-wave Starlight Meteor AoE rain + Immediately resets Dash CD.",
             .NpEffectId = "Hujan Meteor Starlight 3 gelombang + Reset Cooldown Dash.",
             .UnlockCostQP = 1500,
-            .UnlockConditionKey = "stage_5",
-            .UnlockDescEn = "Clear Stage 5 or Unlock for 1,500 QP",
-            .UnlockDescId = "Selesaikan Stage 5 atau Buka 1.500 QP"
+            .UnlockConditionKey = "clear_lb5",
+            .UnlockDescEn = "Clear LB5 Olympus or Unlock for 1,500 QP",
+            .UnlockDescId = "Selesaikan LB5 Olympus atau Buka 1.500 QP"
         },
         New MasterServantPairSpec() With {
             .Id = "lb6_beryl",
@@ -573,9 +589,9 @@ Public Module GameKeys
             .NpEffectEn = "Fires 6 piercing cursed lances + Lifesteal +20% Max HP.",
             .NpEffectId = "Menembakkan 6 tombak kutukan penembus + Lifesteal +20% Max HP.",
             .UnlockCostQP = 1800,
-            .UnlockConditionKey = "bosses_10",
-            .UnlockDescEn = "Defeat 10 Bosses or Unlock for 1,800 QP",
-            .UnlockDescId = "Kalahkan 10 Boss atau Buka 1.800 QP"
+            .UnlockConditionKey = "clear_lb6",
+            .UnlockDescEn = "Clear LB6 Avalon le Fae or Unlock for 1,800 QP",
+            .UnlockDescId = "Selesaikan LB6 Avalon le Fae atau Buka 1.800 QP"
         },
         New MasterServantPairSpec() With {
             .Id = "lb7_daybit",
@@ -602,9 +618,9 @@ Public Module GameKeys
             .NpEffectEn = "1.35x Execution AoE Damage + +2.0s Extra Invulnerability.",
             .NpEffectId = "Damage Eksekusi AoE 1.35x + Kebal Ekstra +2.0 detik.",
             .UnlockCostQP = 2200,
-            .UnlockConditionKey = "endless_300",
-            .UnlockDescEn = "Survive 5:00 Endless or Unlock for 2,200 QP",
-            .UnlockDescId = "Bertahan 5:00 Endless atau Buka 2.200 QP"
+            .UnlockConditionKey = "clear_lb7",
+            .UnlockDescEn = "Clear LB7 Nahui Mictlan or Unlock for 2,200 QP",
+            .UnlockDescId = "Selesaikan LB7 Nahui Mictlan atau Buka 2.200 QP"
         }
     }
 
@@ -725,65 +741,138 @@ Public Module GameKeys
 
     Public ReadOnly AllStages As StageTheme() = {
         New StageTheme() With {
-            .Id = "chaldea",
-            .Name = "Chaldea Snow",
-            .Subtitle = "Bright Chaldea snowfield with ice crystals",
-            .BaseColor = Color.FromArgb(228, 238, 248),
-            .TileColor = Color.FromArgb(216, 230, 244),
-            .GridMinorColor = Color.FromArgb(196, 214, 234),
-            .GridMajorColor = Color.FromArgb(164, 192, 224),
-            .AccentColor = Color.FromArgb(65, 160, 240),
-            .DecorColor = Color.FromArgb(148, 184, 222),
-            .BorderColor = Color.FromArgb(105, 175, 240),
+            .Id = "lb1",
+            .LostbeltNumber = 1,
+            .ChapterCode = "LB1",
+            .Name = "Anastasia",
+            .Subtitle = "Permafrost Empire • Yaga Moscow",
+            .LostbeltKingName = "Ivan the Terrible",
+            .LostbeltKingTitle = "Tsar of Eternal Permafrost",
+            .BossSpriteStem = "figure_205",
+            .UnlockCostQP = 0,
+            .RewardPairId = "lb1_kadoc",
+            .BaseColor = Color.FromArgb(224, 236, 248),
+            .TileColor = Color.FromArgb(212, 226, 242),
+            .GridMinorColor = Color.FromArgb(190, 210, 232),
+            .GridMajorColor = Color.FromArgb(158, 188, 222),
+            .AccentColor = Color.FromArgb(72, 168, 242),
+            .DecorColor = Color.FromArgb(145, 186, 228),
+            .BorderColor = Color.FromArgb(105, 182, 245),
             .IsLightTheme = True
         },
         New StageTheme() With {
-            .Id = "fuyuki",
-            .Name = "Fuyuki Night",
-            .Subtitle = "Night city district & blue magic circles",
-            .BaseColor = Color.FromArgb(18, 22, 34),
-            .TileColor = Color.FromArgb(24, 29, 45),
-            .GridMinorColor = Color.FromArgb(32, 38, 58),
-            .GridMajorColor = Color.FromArgb(52, 62, 92),
-            .AccentColor = Color.FromArgb(95, 200, 255),
-            .DecorColor = Color.FromArgb(72, 130, 195),
-            .BorderColor = Color.FromArgb(95, 185, 255)
+            .Id = "lb2",
+            .LostbeltNumber = 2,
+            .ChapterCode = "LB2",
+            .Name = "Götterdämmerung",
+            .Subtitle = "Century of Flame & Ice • Nordic Snow",
+            .LostbeltKingName = "Scáthach-Skadi",
+            .LostbeltKingTitle = "Queen of Ice & Flame",
+            .BossSpriteStem = "figure_215",
+            .UnlockCostQP = 400,
+            .RewardPairId = "lb2_ophelia",
+            .BaseColor = Color.FromArgb(18, 26, 44),
+            .TileColor = Color.FromArgb(24, 34, 58),
+            .GridMinorColor = Color.FromArgb(34, 48, 78),
+            .GridMajorColor = Color.FromArgb(56, 78, 118),
+            .AccentColor = Color.FromArgb(108, 218, 255),
+            .DecorColor = Color.FromArgb(255, 138, 76),
+            .BorderColor = Color.FromArgb(115, 212, 255)
         },
         New StageTheme() With {
-            .Id = "avalon",
-            .Name = "Avalon Meadow",
-            .Subtitle = "Eternal meadow & luminous petals",
-            .BaseColor = Color.FromArgb(16, 32, 28),
-            .TileColor = Color.FromArgb(22, 42, 36),
-            .GridMinorColor = Color.FromArgb(28, 52, 44),
-            .GridMajorColor = Color.FromArgb(44, 78, 66),
-            .AccentColor = Color.FromArgb(115, 235, 175),
-            .DecorColor = Color.FromArgb(255, 210, 150),
-            .BorderColor = Color.FromArgb(120, 235, 175)
+            .Id = "lb3",
+            .LostbeltNumber = 3,
+            .ChapterCode = "LB3",
+            .Name = "SIN",
+            .Subtitle = "Crimson Beauty Under the Moon • Xianyang",
+            .LostbeltKingName = "Qin Shi Huang",
+            .LostbeltKingTitle = "True Human Emperor",
+            .BossSpriteStem = "figure_229",
+            .UnlockCostQP = 650,
+            .RewardPairId = "lb3_hinako",
+            .BaseColor = Color.FromArgb(36, 16, 24),
+            .TileColor = Color.FromArgb(48, 22, 32),
+            .GridMinorColor = Color.FromArgb(66, 30, 44),
+            .GridMajorColor = Color.FromArgb(108, 52, 68),
+            .AccentColor = Color.FromArgb(255, 198, 86),
+            .DecorColor = Color.FromArgb(245, 92, 118),
+            .BorderColor = Color.FromArgb(255, 168, 96)
         },
         New StageTheme() With {
-            .Id = "babylon",
-            .Name = "Babylon Citadel",
-            .Subtitle = "Golden stone courtyard & sun seals",
-            .BaseColor = Color.FromArgb(34, 24, 20),
-            .TileColor = Color.FromArgb(45, 32, 26),
-            .GridMinorColor = Color.FromArgb(58, 42, 33),
-            .GridMajorColor = Color.FromArgb(92, 68, 46),
-            .AccentColor = Color.FromArgb(255, 205, 82),
-            .DecorColor = Color.FromArgb(230, 165, 70),
-            .BorderColor = Color.FromArgb(255, 205, 82)
+            .Id = "lb4",
+            .LostbeltNumber = 4,
+            .ChapterCode = "LB4",
+            .Name = "Yuga Kshetra",
+            .Subtitle = "Final Dark Kali Yuga • Cosmic Lotus",
+            .LostbeltKingName = "Arjuna Alter",
+            .LostbeltKingTitle = "God of World Cycles",
+            .BossSpriteStem = "figure_247",
+            .UnlockCostQP = 900,
+            .RewardPairId = "lb4_pepe",
+            .BaseColor = Color.FromArgb(22, 16, 40),
+            .TileColor = Color.FromArgb(30, 22, 54),
+            .GridMinorColor = Color.FromArgb(44, 32, 76),
+            .GridMajorColor = Color.FromArgb(80, 56, 128),
+            .AccentColor = Color.FromArgb(215, 146, 255),
+            .DecorColor = Color.FromArgb(255, 205, 86),
+            .BorderColor = Color.FromArgb(220, 152, 255)
         },
         New StageTheme() With {
-            .Id = "singularity",
-            .Name = "Singularity Void",
-            .Subtitle = "Purple astral rift & leyline stars",
-            .BaseColor = Color.FromArgb(22, 14, 34),
-            .TileColor = Color.FromArgb(30, 19, 46),
-            .GridMinorColor = Color.FromArgb(42, 26, 64),
-            .GridMajorColor = Color.FromArgb(72, 44, 106),
-            .AccentColor = Color.FromArgb(220, 130, 255),
-            .DecorColor = Color.FromArgb(255, 110, 175),
-            .BorderColor = Color.FromArgb(220, 130, 255)
+            .Id = "lb5",
+            .LostbeltNumber = 5,
+            .ChapterCode = "LB5",
+            .Name = "Olympus",
+            .Subtitle = "Interstellar Mountainous City • Starlight",
+            .LostbeltKingName = "Romulus-Quirinus",
+            .LostbeltKingTitle = "Grand Lancer of Roma",
+            .BossSpriteStem = "figure_280",
+            .UnlockCostQP = 1200,
+            .RewardPairId = "lb5_wodime",
+            .BaseColor = Color.FromArgb(20, 28, 48),
+            .TileColor = Color.FromArgb(28, 40, 66),
+            .GridMinorColor = Color.FromArgb(42, 60, 96),
+            .GridMajorColor = Color.FromArgb(88, 118, 168),
+            .AccentColor = Color.FromArgb(255, 222, 108),
+            .DecorColor = Color.FromArgb(132, 228, 255),
+            .BorderColor = Color.FromArgb(255, 218, 112)
+        },
+        New StageTheme() With {
+            .Id = "lb6",
+            .LostbeltNumber = 6,
+            .ChapterCode = "LB6",
+            .Name = "Avalon le Fae",
+            .Subtitle = "Planet of the Fae • Fairy Britain",
+            .LostbeltKingName = "Morgan",
+            .LostbeltKingTitle = "High Queen of Britain",
+            .BossSpriteStem = "figure_309",
+            .UnlockCostQP = 1500,
+            .RewardPairId = "lb6_beryl",
+            .BaseColor = Color.FromArgb(14, 32, 34),
+            .TileColor = Color.FromArgb(20, 44, 46),
+            .GridMinorColor = Color.FromArgb(28, 60, 64),
+            .GridMajorColor = Color.FromArgb(48, 96, 102),
+            .AccentColor = Color.FromArgb(128, 245, 210),
+            .DecorColor = Color.FromArgb(255, 178, 218),
+            .BorderColor = Color.FromArgb(135, 242, 210)
+        },
+        New StageTheme() With {
+            .Id = "lb7",
+            .LostbeltNumber = 7,
+            .ChapterCode = "LB7",
+            .Name = "Nahui Mictlan",
+            .Subtitle = "Golden Sea of Trees • Underworld Sun",
+            .LostbeltKingName = "Kukulkan",
+            .LostbeltKingTitle = "Heart of the Archetype Sun",
+            .BossSpriteStem = "figure_373",
+            .UnlockCostQP = 1900,
+            .RewardPairId = "lb7_daybit",
+            .BaseColor = Color.FromArgb(24, 24, 16),
+            .TileColor = Color.FromArgb(34, 34, 22),
+            .GridMinorColor = Color.FromArgb(48, 50, 30),
+            .GridMajorColor = Color.FromArgb(88, 84, 42),
+            .AccentColor = Color.FromArgb(255, 214, 78),
+            .DecorColor = Color.FromArgb(95, 238, 168),
+            .BorderColor = Color.FromArgb(255, 210, 82)
         }
     }
 
@@ -810,24 +899,116 @@ Public Module GameKeys
             Return stage.Subtitle
         End If
         Select Case stage.Id
-            Case "chaldea" : Return "Padang salju terang Chaldea dengan kristal es"
-            Case "fuyuki" : Return "Distrik kota malam & lingkaran sihir biru"
-            Case "avalon" : Return "Padang rumput abadi & kelopak cahaya"
-            Case "babylon" : Return "Pelataran batu emas & segel matahari"
-            Case "singularity" : Return "Retakan astral ungu & bintang leyline"
+            Case "lb1" : Return "Kekaisaran Es Abadi • Yaga Moskow"
+            Case "lb2" : Return "Abad Api & Es • Salju Nordik"
+            Case "lb3" : Return "Keindahan Merah di Bawah Bulan • Xianyang"
+            Case "lb4" : Return "Kali Yuga Gelap Terakhir • Teratai Kosmik"
+            Case "lb5" : Return "Kota Pegunungan Antarbintang • Cahaya Bintang"
+            Case "lb6" : Return "Planet Para Peri • Britania Fae"
+            Case "lb7" : Return "Lautan Pohon Emas • Matahari Bawah Tanah"
             Case Else : Return stage.Subtitle
         End Select
     End Function
 
     Public Function GetStageHazardName(stageId As String, isIndonesian As Boolean) As String
         Select Case stageId
-            Case "chaldea" : Return If(isIndonesian, "Zona Beku Badai Salju", "Blizzard Frost Zones")
-            Case "fuyuki" : Return If(isIndonesian, "Pilar Api Singularitas", "Burning Singularity Pillars")
-            Case "avalon" : Return If(isIndonesian, "Lingkaran Suaka Fae Avalon", "Avalon Fae Sanctuary Rings")
-            Case "babylon" : Return If(isIndonesian, "Hujan Pedang Gate of Babylon", "Gate of Babylon Rain")
-            Case "singularity" : Return If(isIndonesian, "Retakan Gravitasi Astral", "Astral Gravity Rifts")
-            Case Else : Return If(isIndonesian, "Anomali Singularitas", "Singularity Anomaly")
+            Case "lb1" : Return If(isIndonesian, "Zona Beku Badai Salju", "Permafrost Blizzard Zones")
+            Case "lb2" : Return If(isIndonesian, "Pilar Api Surtr & Zona Es", "Surtr Flame & Frost Rings")
+            Case "lb3" : Return If(isIndonesian, "Hujan Senjata Kekaisaran", "Imperial Arsenal Rain")
+            Case "lb4" : Return If(isIndonesian, "Retakan Gravitasi Mahapralaya", "Mahapralaya Gravity Rifts")
+            Case "lb5" : Return If(isIndonesian, "Tembakan Tombak Starlight", "Starlight Spear Salvos")
+            Case "lb6" : Return If(isIndonesian, "Lingkaran Duri Suaka Fae", "Fairy Sanctuary Thorn Rings")
+            Case "lb7" : Return If(isIndonesian, "Letusan Matahari & Retakan Xibalba", "Solar Eruptions & Xibalba Rifts")
+            Case Else : Return If(isIndonesian, "Anomali Lostbelt", "Lostbelt Anomaly")
         End Select
+    End Function
+
+    Public Function GetLostbeltDialogue(stageId As String, isOutro As Boolean, masterName As String, servantName As String) As List(Of StoryDialogueLine)
+        Dim lines As New List(Of StoryDialogueLine)()
+        Dim mName As String = If(String.IsNullOrWhiteSpace(masterName), "Gudako", masterName)
+        Dim sName As String = If(String.IsNullOrWhiteSpace(servantName), "Mash", servantName)
+        Dim duoSpeaker As String = mName & " & " & sName
+
+        Select Case stageId
+            Case "lb1"
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Brrr! Why is the Lostbelt full of Riyo chibis instead of giant Yaga?!", .TextId = "Hiii! Kenapa Lostbelt ini penuh chibi Riyo bukannya Yaga raksasa?!", .IsBossSide = False, .AccentColor = Color.FromArgb(118, 224, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Ivan the Terrible", .TextEn = "MUHAHAHA! Even flattened into an April Fools sprite, my Mammoth Majesty crushes all!", .TextId = "MUHAHAHA! Walau digambar jadi sprite April Fools, keagungan Tsar tetap tak tergoyahkan!", .IsBossSide = True, .AccentColor = Color.FromArgb(128, 205, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "Grab the Bronze Embers and clear the snowfield—10 minutes to prune LB1!", .TextId = "Kumpulkan Ember & bersihkan padang salju—10 menit untuk memangkas LB1!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 218, 86)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Ivan the Terrible", .TextEn = "Impossible... beaten by a Master wielding rolling Saint Quartz and cardboard memes!", .TextId = "Mustahil... dikalahkan Master yang bertarung pakai meme Saint Quartz dan Ember!", .IsBossSide = True, .AccentColor = Color.FromArgb(128, 205, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Lostbelt No.1 Anastasia confirmed pruned! Our path to the Nordic snow is open.", .TextId = "Lostbelt No.1 Anastasia terkonfirmasi pangkas! Jalan ke salju Nordik terbuka.", .IsBossSide = False, .AccentColor = Color.FromArgb(128, 232, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Wait—did Kadoc & Anastasia just join our roster?! Sweet victory loot!", .TextId = "Tunggu—Kadoc & Anastasia baru ikut bergabung ke tim kita?! Mantap jiwa!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                End If
+
+            Case "lb2"
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Scáthach-Skadi", .TextEn = "Shall I freeze you with ice cream, or roast you in Nordic flames, Chaldea?", .TextId = "Mau kubekukan dengan es krim, atau kupanggang di api Nordik, Chaldea?", .IsBossSide = True, .AccentColor = Color.FromArgb(145, 225, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Wait—Quick meta support is the Final Boss here?! Don't eat my Quartz!", .TextId = "Hah—support Quick andalan malah jadi Final Boss?! Jangan makan Quartz-ku!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 168, 92)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Watch the alternating ice and Surtr flame zones. Stay sharp, Master!", .TextId = "Waspadai zona es dan pilar api Surtr bergantian. Tetap fokus, Master!", .IsBossSide = False, .AccentColor = Color.FromArgb(118, 224, 255)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Scáthach-Skadi", .TextEn = "Hmph... Perhaps I spoiled those runes too much. Go ahead then, little traveler.", .TextId = "Hmph... Sepertinya rune-ku terlalu baik. Majulah ke Lostbelt berikutnya, pengembara.", .IsBossSide = True, .AccentColor = Color.FromArgb(145, 225, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "Götterdämmerung cleared! Ophelia & Sigurd are now unlocked in Chaldea Terminal.", .TextId = "Götterdämmerung selesai! Ophelia & Sigurd kini terbuka di Chaldea Terminal.", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Onward to LB3 SIN—hopefully there are plenty of Golden Apples along the way!", .TextId = "Lanjut ke LB3 SIN—semoga banyak Golden Apple di perjalanan!", .IsBossSide = False, .AccentColor = Color.FromArgb(135, 238, 175)})
+                End If
+
+            Case "lb3"
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Qin Shi Huang", .TextEn = "Behold the Ultimate Human Form! Why does this Riyo body look like a plushie?!", .TextId = "Saksikan Wujud Manusia Sejati! ...Kenapa badan Riyo ini malah mirip boneka chibi?!", .IsBossSide = True, .AccentColor = Color.FromArgb(255, 198, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "No smartphones allowed in Xianyang? Good thing auto-battle runs on pure vibes!", .TextId = "Tidak boleh pakai HP di Xianyang? Untung serangan otomatis kita jalan pakai insting!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 108, 132)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Imperial Gate volleys incoming! Collect Embers fast and prepare our Evolution.", .TextId = "Tembakan kekaisaran datang! Kumpulkan Ember cepat dan siapkan Evolusi senjata!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 220, 96)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Qin Shi Huang", .TextEn = "Fascinating... Confucians and comedians alike bow before your bullet-heaven chaos.", .TextId = "Menarik... Bahkan Kaisar Teragung mengakui kekacauan peluru kalian.", .IsBossSide = True, .AccentColor = Color.FromArgb(255, 198, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "LB3 SIN pruned! Hinako Akuta & Xiang Yu joined the Spirit Origin roster.", .TextId = "LB3 SIN terpangkas! Hinako Akuta & Xiang Yu bergabung ke daftar Spirit Origin.", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 128, 152)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Next stop: India's Yuga Kshetra. Time to out-spin cosmic judgment!", .TextId = "Tujuan berikutnya: Yuga Kshetra. Saatnya memutar balik penghakiman kosmik!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                End If
+
+            Case "lb4"
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Arjuna Alter", .TextEn = "All evil... all lag... all stray drops... shall be purged by Mahapralaya.", .TextId = "Segala kejahatan... segala lag... akan dimusnahkan oleh Mahapralaya.", .IsBossSide = True, .AccentColor = Color.FromArgb(215, 148, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Hey! Don't reset the Yuga before we pick up that Golden Apple and Boss Chest!", .TextId = "Hei! Jangan reset Yuga sebelum kami ambil Golden Apple dan Peti Boss itu!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 212, 92)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Gravity rifts detected across the lotus temple. Keep dashing through the pulls!", .TextId = "Retakan gravitasi terdeteksi di kuil teratai. Gunakan Dash untuk lepas dari tarikannya!", .IsBossSide = False, .AccentColor = Color.FromArgb(210, 158, 255)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Arjuna Alter", .TextEn = "This warmth... even in April Fools chaos, humanity refuses to be erased.", .TextId = "Kehangatan ini... bahkan di tengah kekacauan April Fools, umat manusia menolak punah.", .IsBossSide = True, .AccentColor = Color.FromArgb(215, 148, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "Yuga Kshetra stabilized! Peperoncino & Ashwatthama unlocked & LB5 opened!", .TextId = "Yuga Kshetra stabil! Peperoncino & Ashwatthama terbuka & jalur ke LB5 menyala!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Olympus awaits! Better stock up on Chaldea Gate QP upgrades first.", .TextId = "Olympus menanti! Pastikan upgrade QP di Chaldea Gate sudah siap.", .IsBossSide = False, .AccentColor = Color.FromArgb(135, 232, 255)})
+                End If
+
+            Case "lb5"
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Romulus-Quirinus", .TextEn = "Raise your arms in a Y-pose! All roads, all bullets, all Lostbelts—ARE ROMA!", .TextId = "Angkat tanganmu! Semua jalan, semua peluru, semua Lostbelt—ADALAH ROMA!", .IsBossSide = True, .AccentColor = Color.FromArgb(255, 222, 108)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Whoa, a Grand Lancer?! Even in chibi form he shines brighter than our screen!", .TextId = "Waduh, Grand Lancer?! Bahkan versi chibi-nya menyilaukan layar kita!", .IsBossSide = False, .AccentColor = Color.FromArgb(132, 228, 255)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Brace for starlight spear salvos, Master! Aim our Noble Phantasm carefully.", .TextId = "Siaga hujan tombak starlight, Master! Arahkan Noble Phantasm kita dengan tepat.", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 92)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Romulus-Quirinus", .TextEn = "Splendid spirit! Truly, you too embody the stars of ROMA!", .TextId = "Semangat yang luar biasa! Kalian pun memancarkan cahaya bintang ROMA!", .IsBossSide = True, .AccentColor = Color.FromArgb(255, 222, 108)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "Olympus cleared! Kirschtaria Wodime & Caenis now join the Chaldea roster!", .TextId = "Olympus selesai! Kirschtaria Wodime & Caenis kini bergabung ke Chaldea!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Heading into Avalon le Fae next... Why do I hear boss music already?", .TextId = "Berikutnya ke Avalon le Fae... Kenapa aku sudah dengar musik boss ya?", .IsBossSide = False, .AccentColor = Color.FromArgb(135, 242, 210)})
+                End If
+
+            Case "lb6"
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Morgan", .TextEn = "Trespassing in my Fairy Britain, my husband/wife? Leave all your QP at the door.", .TextId = "Berani menerobos Britania Peri milikku? Tinggalkan semua QP kalian di pintu!", .IsBossSide = True, .AccentColor = Color.FromArgb(135, 245, 210)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Your Majesty?! Let's survive ten minutes of Fae thorns without dropping a single Apple!", .TextId = "Yang Mulia?! Ayo bertahan 10 menit dari duri peri tanpa kehabisan Golden Apple!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 178, 218)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Fairy Sanctuary rings distort the air—watch her Phase 2 Overdrive below 50% HP!", .TextId = "Lingkaran suaka peri menyelimuti arena—waspadai Phase 2 saat HP Morgan di bawah 50%!", .IsBossSide = False, .AccentColor = Color.FromArgb(135, 242, 210)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Morgan", .TextEn = "...Hmph. Very well. Britain survives in your hands. Do not embarrass me in LB7.", .TextId = "...Hmph. Baiklah. Jangan permalukan aku di Lostbelt ketujuh nanti.", .IsBossSide = True, .AccentColor = Color.FromArgb(135, 245, 210)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "Avalon le Fae conquered! Beryl & Baobhan Sith unlocked—only LB7 remains!", .TextId = "Avalon le Fae ditaklukkan! Beryl & Baobhan Sith terbuka—tinggal LB7 tersisa!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Pack your dino snacks—we're diving into Nahui Mictlan!", .TextId = "Siapkan perbekalan—kita menyelam ke Nahui Mictlan!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 214, 78)})
+                End If
+
+            Case Else
+                If Not isOutro Then
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Kukulkan", .TextEn = "Hola, Chaldea! Ready for solar nuclear fusion at 60 FPS under the Golden Sea?!", .TextId = "Hola, Chaldea! Siap menerima fusi surya 60 FPS di bawah Lautan Pohon Emas?!", .IsBossSide = True, .AccentColor = Color.FromArgb(255, 214, 78)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Final Lostbelt! Everyone unleash full Weapon Evolutions & Noble Phantasms!", .TextId = "Lostbelt Terakhir! Kerahkan semua Weapon Evolution dan Noble Phantasm!", .IsBossSide = False, .AccentColor = Color.FromArgb(95, 238, 168)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = sName, .TextEn = "Solar eruptions and Xibalba rifts everywhere—this is our Final Journey!", .TextId = "Letusan surya & retakan Xibalba di mana-mana—inilah Perjalanan Terakhir kita!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                Else
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = "Kukulkan", .TextEn = "Muy bien! What a dazzling finale—you really cleared all 7 Lostbelts!", .TextId = "Muy bien! Akhir yang memukau—kalian menaklukkan ketujuh Lostbelt!", .IsBossSide = True, .AccentColor = Color.FromArgb(255, 214, 78)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = duoSpeaker, .TextEn = "ALL 7 LOSTBELTS CLEARED! Daybit Sem Void & Tezcatlipoca unlocked!", .TextId = "SEMUA 7 LOSTBELT SELESAI! Daybit Sem Void & Tezcatlipoca kini terbuka!", .IsBossSide = False, .AccentColor = Color.FromArgb(255, 222, 86)})
+                    lines.Add(New StoryDialogueLine() With {.SpeakerName = mName, .TextEn = "Now let's celebrate in Endless Singularity for infinite QP and memes!", .TextId = "Saatnya merayakan di Endless Singularity demi QP tak terbatas!", .IsBossSide = False, .AccentColor = Color.FromArgb(135, 232, 255)})
+                End If
+        End Select
+
+        Return lines
     End Function
 
     Public Function GetMetaUpgradeName(spec As MetaUpgradeSpec, isIndonesian As Boolean) As String
@@ -1249,10 +1430,10 @@ Public Module GameKeys
             .ShortCode = "CLR",
             .TitleEn = "Singularity Conqueror",
             .TitleId = "Penakluk Singularitas",
-            .DescEn = "Clear Level 3 in Level Mode.",
-            .DescId = "Selesaikan Level 3 di Mode Level.",
+            .DescEn = "Clear Recommend Lv.30 in Level Mode.",
+            .DescId = "Selesaikan Recommend Lv.30 di Mode Level.",
             .StatKey = "level",
-            .TargetValue = 3,
+            .TargetValue = 30,
             .RewardQP = 600,
             .AccentColor = Color.FromArgb(96, 232, 152)
         },
@@ -1294,6 +1475,21 @@ Public Module GameKeys
         }
     }
 
+    Public ReadOnly QuestDifficultyTiers As QuestDifficultyTier() = {
+        New QuestDifficultyTier() With {.Level = 10, .RankEn = "Novice", .RankId = "Pemula", .StarsLabel = "★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 20, .RankEn = "Beginner", .RankId = "Dasar", .StarsLabel = "★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 30, .RankEn = "Intermediate", .RankId = "Menengah", .StarsLabel = "★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 40, .RankEn = "Advanced", .RankId = "Lanjutan", .StarsLabel = "★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 50, .RankEn = "Expert", .RankId = "Ahli", .StarsLabel = "★★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 60, .RankEn = "Extreme", .RankId = "Ekstrem", .StarsLabel = "★★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 70, .RankEn = "Master", .RankId = "Master", .StarsLabel = "★★★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 80, .RankEn = "Heroic", .RankId = "Heroik", .StarsLabel = "★★★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 90, .RankEn = "Grand", .RankId = "Agung", .StarsLabel = "★★★★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 100, .RankEn = "Lostbelt EX", .RankId = "Lostbelt EX", .StarsLabel = "★★★★★", .IsGrailTier = False},
+        New QuestDifficultyTier() With {.Level = 110, .RankEn = "Grail EX", .RankId = "Grail EX", .StarsLabel = "✦EX", .IsGrailTier = True},
+        New QuestDifficultyTier() With {.Level = 120, .RankEn = "Palingenesis", .RankId = "Palingenesis", .StarsLabel = "✦MAX", .IsGrailTier = True}
+    }
+
     Public Function GetMissionTitle(spec As MissionSpec, isIndonesian As Boolean) As String
         If spec Is Nothing Then
             Return String.Empty
@@ -1324,7 +1520,7 @@ Public Class PlayerEntity
 
     Public Property Level As Integer = 1
     Public Property Exp As Integer = 0
-    Public Property ExpToNext As Integer = 18
+    Public Property ExpToNext As Integer = 24
     Public Property MagnetRadius As Single = 125.0F
     Public Property InvulnTimer As Single = 0.0F
     Public Property AimAngle As Single = 0.0F
@@ -1395,7 +1591,8 @@ Public Class EnemyEntity
     Public Property BossDashDirX As Single = 0.0F
     Public Property BossDashDirY As Single = 0.0F
     Public Property BossAttackType As BossAttackKind = BossAttackKind.Blast
-    Public Property BossStageId As String = "chaldea"
+    Public Property BossStageId As String = "lb1"
+    Public Property BossPhase2Triggered As Boolean = False
     Public Property FreezeTimer As Single = 0.0F
     Public Property AttackCooldown As Single = 2.4F
     Public Property StrafeDir As Single = 1.0F
@@ -1579,4 +1776,23 @@ Public Class ArenaHazardEntity
             Return TelegraphTimer <= 0.0F
         End Get
     End Property
+End Class
+
+Public Class StoryDialogueLine
+    Public Property SpeakerName As String = String.Empty
+    Public Property TextEn As String = String.Empty
+    Public Property TextId As String = String.Empty
+    Public Property IsBossSide As Boolean = False
+    Public Property AccentColor As Color = Color.Gold
+End Class
+
+Public Class RunHistoryEntry
+    Public Property TimestampText As String = String.Empty
+    Public Property PairName As String = String.Empty
+    Public Property ModeTag As String = "LB"
+    Public Property StageCode As String = "LB1"
+    Public Property DurationSeconds As Integer = 0
+    Public Property Kills As Integer = 0
+    Public Property Evolutions As Integer = 0
+    Public Property Victory As Boolean = False
 End Class

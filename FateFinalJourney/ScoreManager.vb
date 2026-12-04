@@ -28,8 +28,14 @@ Public Class HighScoreData
     Public Property BgmVolume As Integer = 70
     Public Property SfxVolume As Integer = 80
     Public Property AudioMuted As Boolean = False
+    Public Property BgmMuted As Boolean = False
+    Public Property SfxMuted As Boolean = False
+    Public Property AimMode As String = "AUTO"
+    Public ReadOnly Property RecentRuns As New List(Of RunHistoryEntry)()
     Public ReadOnly Property ClaimedMissionIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
     Public ReadOnly Property UnlockedPairIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {"chaldea"}
+    Public ReadOnly Property UnlockedStageIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {"lb1"}
+    Public ReadOnly Property ClearedStageIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
     Public ReadOnly Property DiscoveredOrigins As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
 End Class
 
@@ -40,14 +46,29 @@ Public Module ScoreManager
         End Get
     End Property
 
-    Public Function LoadHighScore() As HighScoreData
-        Dim data As New HighScoreData()
-        Try
-            If Not File.Exists(HighScoreFilePath) Then
-                Return data
-            End If
+    Private ReadOnly Property BackupFilePath As String
+        Get
+            Return Path.Combine(AppContext.BaseDirectory, "highscore.txt.bak")
+        End Get
+    End Property
 
-            For Each rawLine As String In File.ReadAllLines(HighScoreFilePath)
+    Private ReadOnly Property TempFilePath As String
+        Get
+            Return Path.Combine(AppContext.BaseDirectory, "highscore.txt.tmp")
+        End Get
+    End Property
+
+    Private Function TryLoadScoreFromFile(filePath As String, ByRef outData As HighScoreData) As Boolean
+        outData = Nothing
+        If Not File.Exists(filePath) Then
+            Return False
+        End If
+        Dim rawLines As String() = File.ReadAllLines(filePath)
+        If rawLines Is Nothing OrElse rawLines.Length = 0 Then
+            Return False
+        End If
+        Dim data As New HighScoreData()
+        For Each rawLine As String In rawLines
                 Dim parts As String() = rawLine.Split("="c, 2)
                 If parts.Length <> 2 Then
                     Continue For
@@ -65,6 +86,38 @@ Public Module ScoreManager
                     Dim pVal As String = parts(1).Trim()
                     data.SelectedPairId = GameKeys.FindPairById(pVal).Id
                     Continue For
+                ElseIf key = "AimMode" Then
+                    Dim aVal As String = parts(1).Trim().ToUpperInvariant()
+                    data.AimMode = If(aVal = "CURSOR", "CURSOR", "AUTO")
+                    Continue For
+                ElseIf key = "RunHistory" Then
+                    For Each recToken As String In parts(1).Split("|"c, StringSplitOptions.RemoveEmptyEntries)
+                        Dim fields As String() = recToken.Split("~"c)
+                        If fields.Length >= 8 Then
+                            Dim durSec As Integer = 0
+                            Dim kCnt As Integer = 0
+                            Dim evoCnt As Integer = 0
+                            Dim vicFlag As Integer = 0
+                            Integer.TryParse(fields(4), NumberStyles.Integer, CultureInfo.InvariantCulture, durSec)
+                            Integer.TryParse(fields(5), NumberStyles.Integer, CultureInfo.InvariantCulture, kCnt)
+                            Integer.TryParse(fields(6), NumberStyles.Integer, CultureInfo.InvariantCulture, evoCnt)
+                            Integer.TryParse(fields(7), NumberStyles.Integer, CultureInfo.InvariantCulture, vicFlag)
+                            data.RecentRuns.Add(New RunHistoryEntry() With {
+                                .TimestampText = fields(0),
+                                .PairName = fields(1),
+                                .ModeTag = fields(2),
+                                .StageCode = fields(3),
+                                .DurationSeconds = Math.Max(0, durSec),
+                                .Kills = Math.Max(0, kCnt),
+                                .Evolutions = Math.Max(0, evoCnt),
+                                .Victory = (vicFlag <> 0)
+                            })
+                        End If
+                    Next
+                    If data.RecentRuns.Count > 8 Then
+                        data.RecentRuns.RemoveRange(8, data.RecentRuns.Count - 8)
+                    End If
+                    Continue For
                 ElseIf key = "UnlockedPairs" Then
                     For Each token As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
                         Dim trimmedPair As String = token.Trim()
@@ -73,6 +126,23 @@ Public Module ScoreManager
                         End If
                     Next
                     data.UnlockedPairIds.Add("chaldea")
+                    Continue For
+                ElseIf key = "UnlockedStages" Then
+                    For Each token As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
+                        Dim trimmedStage As String = token.Trim().ToLowerInvariant()
+                        If Not String.IsNullOrEmpty(trimmedStage) Then
+                            data.UnlockedStageIds.Add(trimmedStage)
+                        End If
+                    Next
+                    data.UnlockedStageIds.Add("lb1")
+                    Continue For
+                ElseIf key = "ClearedStages" Then
+                    For Each token As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
+                        Dim trimmedCleared As String = token.Trim().ToLowerInvariant()
+                        If Not String.IsNullOrEmpty(trimmedCleared) Then
+                            data.ClearedStageIds.Add(trimmedCleared)
+                        End If
+                    Next
                     Continue For
                 ElseIf key = "ClaimedMissions" Then
                     For Each token As String In parts(1).Split(","c, StringSplitOptions.RemoveEmptyEntries)
@@ -113,7 +183,13 @@ Public Module ScoreManager
                     Case "BestKills"
                         data.BestKills = Math.Max(0, value)
                     Case "HighestLevelCleared"
-                        data.HighestLevelCleared = Math.Max(0, value)
+                        If value <= 0 Then
+                            data.HighestLevelCleared = 0
+                        ElseIf value < 10 Then
+                            data.HighestLevelCleared = value * 10
+                        Else
+                            data.HighestLevelCleared = Math.Clamp(((value + 5) \ 10) * 10, 10, 120)
+                        End If
                     Case "TotalQP"
                         data.TotalQP = Math.Max(0, value)
                     Case "MetaHpLevel"
@@ -146,36 +222,75 @@ Public Module ScoreManager
                         data.SfxVolume = Math.Clamp(value, 0, 100)
                     Case "AudioMuted"
                         data.AudioMuted = (value <> 0)
+                    Case "BgmMuted"
+                        data.BgmMuted = (value <> 0)
+                    Case "SfxMuted"
+                        data.SfxMuted = (value <> 0)
                 End Select
             Next
             If data.TotalKillsLifetime < data.BestKills Then
                 data.TotalKillsLifetime = data.BestKills
             End If
             data.UnlockedPairIds.Add("chaldea")
+            data.UnlockedStageIds.Add("lb1")
             Dim selSpec As MasterServantPairSpec = GameKeys.FindPairById(data.SelectedPairId)
             If Not IsPairUnlocked(data, selSpec) Then
                 data.SelectedPairId = "chaldea"
             End If
+        outData = data
+        Return True
+    End Function
+
+    Public Function LoadHighScore() As HighScoreData
+        Dim loaded As HighScoreData = Nothing
+        Try
+            If TryLoadScoreFromFile(HighScoreFilePath, loaded) AndAlso loaded IsNot Nothing Then
+                Return loaded
+            End If
         Catch
-            Return New HighScoreData()
         End Try
-        Return data
+        Try
+            If TryLoadScoreFromFile(BackupFilePath, loaded) AndAlso loaded IsNot Nothing Then
+                Return loaded
+            End If
+        Catch
+        End Try
+        Return New HighScoreData()
     End Function
 
     Public Sub SaveHighScore(data As HighScoreData)
         Try
             data.UnlockedPairIds.Add("chaldea")
+            data.UnlockedStageIds.Add("lb1")
             Dim claimedList As New List(Of String)(data.ClaimedMissionIds)
             claimedList.Sort(StringComparer.OrdinalIgnoreCase)
 
             Dim pairList As New List(Of String)(data.UnlockedPairIds)
             pairList.Sort(StringComparer.OrdinalIgnoreCase)
 
+            Dim unlockedStageList As New List(Of String)(data.UnlockedStageIds)
+            unlockedStageList.Sort(StringComparer.OrdinalIgnoreCase)
+
+            Dim clearedStageList As New List(Of String)(data.ClearedStageIds)
+            clearedStageList.Sort(StringComparer.OrdinalIgnoreCase)
+
             Dim codexKeys As New List(Of String)(data.DiscoveredOrigins.Keys)
             codexKeys.Sort(StringComparer.OrdinalIgnoreCase)
             Dim codexPairs As New List(Of String)(codexKeys.Count)
             For Each ck As String In codexKeys
                 codexPairs.Add(String.Format(CultureInfo.InvariantCulture, "{0}:{1}", ck, Math.Max(1, data.DiscoveredOrigins(ck))))
+            Next
+
+            Dim historyTokens As New List(Of String)(data.RecentRuns.Count)
+            For Each runEntry As RunHistoryEntry In data.RecentRuns
+                Dim safeTs As String = runEntry.TimestampText.Replace("|"c, "/"c).Replace("~"c, "-"c)
+                Dim safePair As String = runEntry.PairName.Replace("|"c, "/"c).Replace("~"c, "-"c)
+                Dim safeMode As String = runEntry.ModeTag.Replace("|"c, "/"c).Replace("~"c, "-"c)
+                Dim safeStage As String = runEntry.StageCode.Replace("|"c, "/"c).Replace("~"c, "-"c)
+                historyTokens.Add(String.Format(CultureInfo.InvariantCulture, "{0}~{1}~{2}~{3}~{4}~{5}~{6}~{7}",
+                    safeTs, safePair, safeMode, safeStage,
+                    Math.Max(0, runEntry.DurationSeconds), Math.Max(0, runEntry.Kills),
+                    Math.Max(0, runEntry.Evolutions), If(runEntry.Victory, 1, 0)))
             Next
 
             Dim lines As New List(Of String) From {
@@ -193,7 +308,10 @@ Public Module ScoreManager
                 String.Format(CultureInfo.InvariantCulture, "Language={0}", If(String.Equals(data.Language, "ID", StringComparison.OrdinalIgnoreCase), "ID", "EN")),
                 String.Format(CultureInfo.InvariantCulture, "MasterGender={0}", If(String.Equals(data.MasterGender, "Male", StringComparison.OrdinalIgnoreCase), "Male", "Female")),
                 String.Format(CultureInfo.InvariantCulture, "SelectedPairId={0}", GameKeys.FindPairById(data.SelectedPairId).Id),
+                String.Format(CultureInfo.InvariantCulture, "AimMode={0}", If(String.Equals(data.AimMode, "CURSOR", StringComparison.OrdinalIgnoreCase), "CURSOR", "AUTO")),
                 "UnlockedPairs=" & String.Join(",", pairList),
+                "UnlockedStages=" & String.Join(",", unlockedStageList),
+                "ClearedStages=" & String.Join(",", clearedStageList),
                 String.Format(CultureInfo.InvariantCulture, "TotalKillsLifetime={0}", data.TotalKillsLifetime),
                 String.Format(CultureInfo.InvariantCulture, "TotalBossesDefeated={0}", data.TotalBossesDefeated),
                 String.Format(CultureInfo.InvariantCulture, "TotalNpActivations={0}", data.TotalNpActivations),
@@ -203,13 +321,41 @@ Public Module ScoreManager
                 String.Format(CultureInfo.InvariantCulture, "BgmVolume={0}", Math.Clamp(data.BgmVolume, 0, 100)),
                 String.Format(CultureInfo.InvariantCulture, "SfxVolume={0}", Math.Clamp(data.SfxVolume, 0, 100)),
                 String.Format(CultureInfo.InvariantCulture, "AudioMuted={0}", If(data.AudioMuted, 1, 0)),
+                String.Format(CultureInfo.InvariantCulture, "BgmMuted={0}", If(data.BgmMuted, 1, 0)),
+                String.Format(CultureInfo.InvariantCulture, "SfxMuted={0}", If(data.SfxMuted, 1, 0)),
+                "RunHistory=" & String.Join("|", historyTokens),
                 "ClaimedMissions=" & String.Join(",", claimedList),
                 "Codex=" & String.Join(",", codexPairs)
             }
-            File.WriteAllLines(HighScoreFilePath, lines)
+            File.WriteAllLines(TempFilePath, lines)
+            If File.Exists(HighScoreFilePath) Then
+                File.Copy(HighScoreFilePath, BackupFilePath, True)
+            End If
+            File.Move(TempFilePath, HighScoreFilePath, True)
         Catch
             ' Ignore non-fatal disk write failures
         End Try
+    End Sub
+
+    Public Sub RecordRunHistory(data As HighScoreData, pairName As String, isEndless As Boolean, stageCode As String, durationSeconds As Single, kills As Integer, evolutions As Integer, victory As Boolean)
+        If data Is Nothing Then
+            Return
+        End If
+        Dim entry As New RunHistoryEntry() With {
+            .TimestampText = DateTime.Now.ToString("MM/dd HH:mm", CultureInfo.InvariantCulture),
+            .PairName = If(String.IsNullOrWhiteSpace(pairName), "Chaldea", pairName.Trim()),
+            .ModeTag = If(isEndless, "END", "LB"),
+            .StageCode = If(String.IsNullOrWhiteSpace(stageCode), "LB1", stageCode.Trim()),
+            .DurationSeconds = Math.Max(0, CInt(Math.Floor(durationSeconds))),
+            .Kills = Math.Max(0, kills),
+            .Evolutions = Math.Max(0, evolutions),
+            .Victory = victory
+        }
+        data.RecentRuns.Insert(0, entry)
+        While data.RecentRuns.Count > 8
+            data.RecentRuns.RemoveAt(data.RecentRuns.Count - 1)
+        End While
+        SaveHighScore(data)
     End Sub
 
     Public Function GetMetaLevel(data As HighScoreData, upgradeId As String) As Integer
@@ -273,11 +419,12 @@ Public Module ScoreManager
         Return refunded
     End Function
 
-    Public Function AwardRunQP(data As HighScoreData, score As Integer, kills As Integer, elapsedSeconds As Single, victory As Boolean) As Integer
-        Dim qp As Integer = Math.Max(15, (score \ 35) + (kills * 2) + CInt(Math.Floor(elapsedSeconds / 15.0F)) * 5)
+    Public Function AwardRunQP(data As HighScoreData, score As Integer, kills As Integer, elapsedSeconds As Single, victory As Boolean, Optional qpMultiplier As Single = 1.0F) As Integer
+        Dim baseQp As Integer = Math.Max(15, (score \ 35) + (kills * 2) + CInt(Math.Floor(elapsedSeconds / 15.0F)) * 5)
         If victory Then
-            qp += 180
+            baseQp += 180
         End If
+        Dim qp As Integer = Math.Max(15, CInt(Math.Round(CSng(baseQp) * Math.Max(1.0F, qpMultiplier))))
         data.TotalQP += qp
         SaveHighScore(data)
         Return qp
@@ -435,11 +582,18 @@ Public Module ScoreManager
         End If
         Select Case pair.UnlockConditionKey
             Case "default" : Return True
-            Case "stage_1" : Return data.HighestLevelCleared >= 1
-            Case "stage_2" : Return data.HighestLevelCleared >= 2
-            Case "stage_3" : Return data.HighestLevelCleared >= 3
-            Case "stage_4" : Return data.HighestLevelCleared >= 4
-            Case "stage_5" : Return data.HighestLevelCleared >= 5
+            Case "clear_lb1" : Return data.ClearedStageIds.Contains("lb1")
+            Case "clear_lb2" : Return data.ClearedStageIds.Contains("lb2")
+            Case "clear_lb3" : Return data.ClearedStageIds.Contains("lb3")
+            Case "clear_lb4" : Return data.ClearedStageIds.Contains("lb4")
+            Case "clear_lb5" : Return data.ClearedStageIds.Contains("lb5")
+            Case "clear_lb6" : Return data.ClearedStageIds.Contains("lb6")
+            Case "clear_lb7" : Return data.ClearedStageIds.Contains("lb7")
+            Case "stage_1" : Return data.HighestLevelCleared >= 10
+            Case "stage_2" : Return data.HighestLevelCleared >= 20
+            Case "stage_3" : Return data.HighestLevelCleared >= 30
+            Case "stage_4" : Return data.HighestLevelCleared >= 40
+            Case "stage_5" : Return data.HighestLevelCleared >= 50
             Case "bosses_10" : Return data.TotalBossesDefeated >= 10
             Case "endless_300" : Return data.BestEndlessSeconds >= 300
             Case Else : Return False
@@ -503,6 +657,93 @@ Public Module ScoreManager
             End If
         Next
         Return count
+    End Function
+
+    Public Function IsStageCleared(data As HighScoreData, stageId As String) As Boolean
+        If data Is Nothing OrElse String.IsNullOrWhiteSpace(stageId) Then
+            Return False
+        End If
+        Return data.ClearedStageIds.Contains(stageId)
+    End Function
+
+    Public Function IsStageUnlocked(data As HighScoreData, stage As StageTheme) As Boolean
+        If stage Is Nothing Then
+            Return False
+        End If
+        If stage.LostbeltNumber <= 1 Then
+            Return True
+        End If
+        If data Is Nothing Then
+            Return False
+        End If
+        If data.UnlockedStageIds.Contains(stage.Id) Then
+            Return True
+        End If
+        Dim prevStageIdx As Integer = stage.LostbeltNumber - 2
+        If prevStageIdx >= 0 AndAlso prevStageIdx < GameKeys.AllStages.Length Then
+            Return data.ClearedStageIds.Contains(GameKeys.AllStages(prevStageIdx).Id)
+        End If
+        Return False
+    End Function
+
+    Public Function GetClearedLostbeltCount(data As HighScoreData) As Integer
+        If data Is Nothing Then
+            Return 0
+        End If
+        Dim count As Integer = 0
+        For Each st As StageTheme In GameKeys.AllStages
+            If data.ClearedStageIds.Contains(st.Id) Then
+                count += 1
+            End If
+        Next
+        Return count
+    End Function
+
+    Public Function TryBuyStageUnlock(data As HighScoreData, stage As StageTheme) As Boolean
+        If data Is Nothing OrElse stage Is Nothing Then
+            Return False
+        End If
+        If IsStageUnlocked(data, stage) Then
+            Return False
+        End If
+        If data.TotalQP < stage.UnlockCostQP Then
+            Return False
+        End If
+        data.TotalQP -= stage.UnlockCostQP
+        data.UnlockedStageIds.Add(stage.Id)
+        SaveHighScore(data)
+        Return True
+    End Function
+
+    Public Function RecordLostbeltClear(data As HighScoreData, stage As StageTheme) As (NextStageName As String, UnlockedPair As MasterServantPairSpec)
+        If data Is Nothing OrElse stage Is Nothing Then
+            Return (String.Empty, Nothing)
+        End If
+
+        data.ClearedStageIds.Add(stage.Id)
+        data.UnlockedStageIds.Add(stage.Id)
+
+        Dim nextStageMsg As String = String.Empty
+        Dim nextIdx As Integer = stage.LostbeltNumber
+        If nextIdx >= 0 AndAlso nextIdx < GameKeys.AllStages.Length Then
+            Dim nextStage As StageTheme = GameKeys.AllStages(nextIdx)
+            If Not data.UnlockedStageIds.Contains(nextStage.Id) Then
+                data.UnlockedStageIds.Add(nextStage.Id)
+                nextStageMsg = String.Format(CultureInfo.InvariantCulture, "{0}: {1}", nextStage.ChapterCode, nextStage.Name)
+            End If
+        End If
+
+        Dim unlockedPair As MasterServantPairSpec = Nothing
+        If Not String.IsNullOrWhiteSpace(stage.RewardPairId) Then
+            Dim rewardPair As MasterServantPairSpec = GameKeys.FindPairById(stage.RewardPairId)
+            If rewardPair IsNot Nothing AndAlso Not data.UnlockedPairIds.Contains(rewardPair.Id) Then
+                data.UnlockedPairIds.Add(rewardPair.Id)
+                unlockedPair = rewardPair
+            End If
+        End If
+
+        SaveHighScore(data)
+        Return (nextStageMsg, unlockedPair)
     End Function
 End Module
 

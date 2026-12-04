@@ -48,6 +48,7 @@ Public Module AssetManager
     Private ReadOnly _servantPlayablePaths As New List(Of String)()
     Private ReadOnly _playableFileByStem As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
     Private ReadOnly _enemyPaths As New List(Of String)()
+    Private ReadOnly _enemyPathByStem As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
     Private ReadOnly _sessionEnemyVariants As New List(Of SpriteVariant)()
     Private ReadOnly _sessionEnemyNames As New List(Of String)()
     Private ReadOnly _codexPathById As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
@@ -368,6 +369,7 @@ Public Module AssetManager
         _servantPlayablePaths.Clear()
         _playableFileByStem.Clear()
         _enemyPaths.Clear()
+        _enemyPathByStem.Clear()
         _codexPathById.Clear()
         _playableIdSet.Clear()
         _allCodexIds.Clear()
@@ -407,6 +409,9 @@ Public Module AssetManager
             _enemyPaths.AddRange(files)
             For Each f As String In files
                 Dim id As String = Path.GetFileNameWithoutExtension(f)
+                If Not String.IsNullOrEmpty(id) AndAlso Not _enemyPathByStem.ContainsKey(id) Then
+                    _enemyPathByStem(id) = f
+                End If
                 If IsMasterCharacterId(id) Then
                     Continue For
                 End If
@@ -599,7 +604,7 @@ Public Module AssetManager
         End If
     End Sub
 
-    Public Sub LoadSessionEnemyPool(Optional maxCount As Integer = 18, Optional rng As Random = Nothing)
+    Public Sub LoadSessionEnemyPool(Optional maxCount As Integer = 18, Optional rng As Random = Nothing, Optional pinnedBossStem As String = "")
         DisposeSessionEnemyPool()
 
         If _enemyPaths.Count = 0 Then
@@ -615,19 +620,26 @@ Public Module AssetManager
             shuffled(j) = temp
         Next
 
-        ' 1 random Boss sprite
-        Dim bossBmp As Bitmap = LoadProcessedSprite(shuffled(0), MaxBossSpriteSize)
+        ' Pinned Lostbelt King sprite (or fallback random Boss sprite)
+        Dim pinnedBossPath As String = String.Empty
+        If Not String.IsNullOrWhiteSpace(pinnedBossStem) Then
+            _enemyPathByStem.TryGetValue(pinnedBossStem.Trim(), pinnedBossPath)
+        End If
+        Dim bossPath As String = If(Not String.IsNullOrEmpty(pinnedBossPath), pinnedBossPath, shuffled(0))
+        Dim bossBmp As Bitmap = LoadProcessedSprite(bossPath, MaxBossSpriteSize)
         If bossBmp IsNot Nothing Then
             _sessionBossVariant = CreateSpriteVariant(bossBmp)
-            _sessionBossName = Path.GetFileNameWithoutExtension(shuffled(0))
+            _sessionBossName = Path.GetFileNameWithoutExtension(bossPath)
         End If
 
-        ' Up to maxCount random enemy sprites
-        Dim startIdx As Integer = If(shuffled.Count > 1, 1, 0)
+        ' Up to maxCount random enemy sprites (skipping the pinned/chosen Boss sprite path)
         Dim loaded As Integer = 0
-        For i As Integer = startIdx To shuffled.Count - 1
+        For i As Integer = 0 To shuffled.Count - 1
             If loaded >= maxCount Then
                 Exit For
+            End If
+            If String.Equals(shuffled(i), bossPath, StringComparison.OrdinalIgnoreCase) AndAlso shuffled.Count > 1 Then
+                Continue For
             End If
             Dim bmp As Bitmap = LoadProcessedSprite(shuffled(i), MaxEnemySpriteSize)
             If bmp IsNot Nothing Then
@@ -638,13 +650,37 @@ Public Module AssetManager
         Next
 
         If _sessionEnemyVariants.Count = 0 AndAlso _sessionBossVariant IsNot Nothing Then
-            Dim fallbackBmp As Bitmap = LoadProcessedSprite(shuffled(0), MaxEnemySpriteSize)
+            Dim fallbackBmp As Bitmap = LoadProcessedSprite(bossPath, MaxEnemySpriteSize)
             If fallbackBmp IsNot Nothing Then
                 _sessionEnemyVariants.Add(CreateSpriteVariant(fallbackBmp))
-                _sessionEnemyNames.Add(Path.GetFileNameWithoutExtension(shuffled(0)))
+                _sessionEnemyNames.Add(Path.GetFileNameWithoutExtension(bossPath))
             End If
         End If
     End Sub
+
+    Public Function GetEnemyPortraitByStem(stem As String, Optional maxSize As Integer = 184) As Bitmap
+        If String.IsNullOrWhiteSpace(stem) Then
+            Return Nothing
+        End If
+        Dim normStem As String = stem.Trim()
+        Dim cacheKey As String = "boss_portrait:" & normStem & ":" & maxSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        Dim cached As Bitmap = Nothing
+        If _miniPreviewCache.TryGetValue(cacheKey, cached) Then
+            Return cached
+        End If
+        Dim fullPath As String = String.Empty
+        If Not _enemyPathByStem.TryGetValue(normStem, fullPath) Then
+            _codexPathById.TryGetValue(normStem, fullPath)
+        End If
+        If String.IsNullOrEmpty(fullPath) Then
+            Return Nothing
+        End If
+        Dim bmp As Bitmap = LoadProcessedSprite(fullPath, maxSize)
+        If bmp IsNot Nothing Then
+            _miniPreviewCache(cacheKey) = bmp
+        End If
+        Return bmp
+    End Function
 
     Public Function GetSessionEnemyName(index As Integer) As String
         If index < 0 OrElse index >= _sessionEnemyNames.Count Then

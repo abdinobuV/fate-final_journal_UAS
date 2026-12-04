@@ -31,8 +31,13 @@ Public Module SoundManager
     Private _initialized As Boolean = False
     Private _audioAvailable As Boolean = False
     Private _isMuted As Boolean = False
+    Private _bgmMuted As Boolean = False
+    Private _sfxMuted As Boolean = False
     Private _bgmVolume As Single = 0.70F
     Private _sfxVolume As Single = 0.80F
+    Private _duckGain As Single = 1.0F
+    Private _duckTarget As Single = 0.35F
+    Private _duckUntilMs As Long = 0L
     Private _currentTrack As BgmTrack = BgmTrack.None
     Private _audioRoot As String = String.Empty
 
@@ -65,6 +70,7 @@ Public Module SoundManager
     Private _sfxChest As CachedSound = Nothing
     Private _sfxBoss As CachedSound = Nothing
     Private _sfxNp As CachedSound = Nothing
+    Private ReadOnly _sfxNpByKind As New Dictionary(Of PairNpKind, CachedSound)()
     Private _sfxVictory As CachedSound = Nothing
     Private _sfxGameOver As CachedSound = Nothing
 
@@ -95,6 +101,24 @@ Public Module SoundManager
         End Set
     End Property
 
+    Public Property BgmMuted As Boolean
+        Get
+            Return _bgmMuted
+        End Get
+        Set(value As Boolean)
+            _bgmMuted = value
+        End Set
+    End Property
+
+    Public Property SfxMuted As Boolean
+        Get
+            Return _sfxMuted
+        End Get
+        Set(value As Boolean)
+            _sfxMuted = value
+        End Set
+    End Property
+
     Public ReadOnly Property CurrentBgmTrack As BgmTrack
         Get
             Return _currentTrack
@@ -102,18 +126,23 @@ Public Module SoundManager
     End Property
 
     Private Function GetEffectiveBgmGain() As Single
-        If _isMuted Then
+        If _isMuted OrElse _bgmMuted Then
             Return 0.0F
         End If
         Return _bgmVolume * BgmMaxGainScale
     End Function
 
     Private Function GetEffectiveSfxGain() As Single
-        If _isMuted Then
+        If _isMuted OrElse _sfxMuted Then
             Return 0.0F
         End If
         Return _sfxVolume
     End Function
+
+    Public Sub TriggerBgmDuck(Optional targetScale As Single = 0.35F, Optional durationMs As Long = 1250L)
+        Volatile.Write(_duckTarget, Math.Clamp(targetScale, 0.15F, 1.0F))
+        Interlocked.Exchange(_duckUntilMs, _audioWatch.ElapsedMilliseconds + Math.Max(200L, durationMs))
+    End Sub
 
     Public Sub Initialize()
         If _initialized Then
@@ -160,6 +189,11 @@ Public Module SoundManager
         _sfxChest = LoadOrSynthSfx("sfx_chest.wav", Function() SynthArpeggio({440.0, 554.37, 659.25, 880.0, 1108.73, 1318.5}, 0.068, 0.36, True))
         _sfxBoss = LoadOrSynthSfx("sfx_boss.wav", Function() SynthBossAlert())
         _sfxNp = LoadOrSynthSfx("sfx_np.wav", Function() SynthNoblePhantasm())
+        For Each kindVal As PairNpKind In DirectCast([Enum].GetValues(GetType(PairNpKind)), PairNpKind())
+            Dim capturedKind As PairNpKind = kindVal
+            Dim fileStem As String = "sfx_np_" & capturedKind.ToString().ToLowerInvariant() & ".wav"
+            _sfxNpByKind(capturedKind) = LoadOrSynthSfx(fileStem, Function() SynthNpForKind(capturedKind))
+        Next
         _sfxVictory = LoadOrSynthSfx("sfx_victory.wav", Function() SynthArpeggio({523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98}, 0.105, 0.40, True))
         _sfxGameOver = LoadOrSynthSfx("sfx_gameover.wav", Function() SynthGameOver())
     End Sub
@@ -346,6 +380,7 @@ Public Module SoundManager
     End Sub
 
     Public Sub PlayEvolution()
+        TriggerBgmDuck(0.35F, 1250L)
         PlayCachedSfx(_sfxEvolution, "evolution", 120, 0.88F)
     End Sub
 
@@ -357,8 +392,13 @@ Public Module SoundManager
         PlayCachedSfx(_sfxBoss, "boss", 350, 0.85F)
     End Sub
 
-    Public Sub PlayNoblePhantasm()
-        PlayCachedSfx(_sfxNp, "np", 300, 0.92F)
+    Public Sub PlayNoblePhantasm(Optional npKind As PairNpKind = PairNpKind.LordCamelot)
+        TriggerBgmDuck(0.35F, 1350L)
+        Dim chosen As CachedSound = Nothing
+        If Not _sfxNpByKind.TryGetValue(npKind, chosen) OrElse chosen Is Nothing Then
+            chosen = _sfxNp
+        End If
+        PlayCachedSfx(chosen, "np", 300, 0.92F)
     End Sub
 
     Public Sub PlayVictory()
@@ -734,6 +774,129 @@ Public Module SoundManager
         Return SynthArpeggio(notes, 0.16, 0.42, False)
     End Function
 
+    Private Function SynthNpForKind(kind As PairNpKind) As Single()
+        Select Case kind
+            Case PairNpKind.LordCamelot
+                ' Metallic fortress shield gong + bright hero chord
+                Dim len As Integer = CInt(0.82 * SampleRate)
+                Dim mono(len - 1) As Single
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim clang As Double = (0.36 * Math.Sin(2.0 * Math.PI * 587.33 * t) + 0.28 * Math.Sin(2.0 * Math.PI * 880.0 * t) + 0.22 * Math.Sin(2.0 * Math.PI * 1396.91 * t)) * Math.Exp(-t * 5.2)
+                    Dim swell As Double = If(t >= 0.12, (0.28 * Math.Sin(2.0 * Math.PI * 293.66 * (t - 0.12)) + 0.26 * Math.Sin(2.0 * Math.PI * 440.0 * (t - 0.12))) * Math.Exp(-(t - 0.12) * 3.8), 0.0)
+                    mono(i) = CSng((clang + swell) * 0.56)
+                Next
+                Return MonoToStereoBuffer(mono)
+
+            Case PairNpKind.ViyViyViy
+                ' Shimmering frost chime + crisp icy wind
+                Dim chimes As Single() = SynthArpeggio({1046.5, 1318.5, 1567.98, 2093.0, 2637.02}, 0.068, 0.42, True)
+                Dim len As Integer = chimes.Length \ 2
+                Dim rng As New Random(812)
+                Dim bp As Double = 0.0
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim env As Double = Math.Min(1.0, t / 0.06) * Math.Exp(-t * 4.4)
+                    bp = bp * 0.72 + (rng.NextDouble() * 2.0 - 1.0) * 0.28
+                    Dim frost As Single = CSng(bp * env * 0.22)
+                    chimes(i * 2) = Math.Clamp(chimes(i * 2) + frost, -0.95F, 0.95F)
+                    chimes(i * 2 + 1) = Math.Clamp(chimes(i * 2 + 1) + frost, -0.95F, 0.95F)
+                Next
+                Return chimes
+
+            Case PairNpKind.BolverkGram
+                ' Heavy twin-blade dragon-slayer cleave + deep sub boom
+                Dim len As Integer = CInt(0.76 * SampleRate)
+                Dim mono(len - 1) As Single
+                Dim phase As Double = 0.0
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim sweepFreq As Double = 960.0 - 760.0 * Math.Min(1.0, t / 0.26)
+                    phase += 2.0 * Math.PI * sweepFreq / CDbl(SampleRate)
+                    Dim slash1 As Double = Math.Sin(phase) * Math.Exp(-t * 8.5) * 0.42
+                    Dim slash2 As Double = If(t >= 0.18, Math.Sin(2.0 * Math.PI * 196.0 * (t - 0.18)) * 0.45 * Math.Exp(-(t - 0.18) * 5.2), 0.0)
+                    Dim subBass As Double = If(t >= 0.16, Math.Sin(2.0 * Math.PI * 73.42 * (t - 0.16)) * 0.48 * Math.Exp(-(t - 0.16) * 4.0), 0.0)
+                    mono(i) = CSng((slash1 + slash2 + subBass) * 0.62)
+                Next
+                Return MonoToStereoBuffer(mono)
+
+            Case PairNpKind.ConquerorsWrath
+                ' War horn brass + seismic rumble
+                Dim len As Integer = CInt(0.80 * SampleRate)
+                Dim mono(len - 1) As Single
+                Dim rng As New Random(834)
+                Dim lp As Double = 0.0
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim env As Double = Math.Min(1.0, t / 0.05) * Math.Exp(-t * 3.2)
+                    Dim horn As Double = 0.38 * Math.Sin(2.0 * Math.PI * 146.83 * t) + 0.28 * Math.Sin(2.0 * Math.PI * 220.0 * t) + 0.20 * Math.Sin(2.0 * Math.PI * 293.66 * t)
+                    lp = lp * 0.90 + (rng.NextDouble() * 2.0 - 1.0) * 0.10
+                    mono(i) = CSng((horn + lp * 0.55) * env * 0.58)
+                Next
+                Return MonoToStereoBuffer(mono)
+
+            Case PairNpKind.SudarshanaChakra
+                ' Spinning solar chakra pulse + crisp voltage crackle
+                Dim len As Integer = CInt(0.75 * SampleRate)
+                Dim mono(len - 1) As Single
+                Dim rng As New Random(856)
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim env As Double = Math.Min(1.0, t / 0.02) * Math.Exp(-t * 4.8)
+                    Dim spin As Double = 0.34 * Math.Sin(2.0 * Math.PI * (420.0 + 380.0 * Math.Sin(2.0 * Math.PI * 9.0 * t)) * t)
+                    Dim zap As Double = If((i Mod 95) < 24, (rng.NextDouble() * 2.0 - 1.0) * 0.42, 0.0)
+                    mono(i) = CSng((spin + zap) * env * 0.56)
+                Next
+                Return MonoToStereoBuffer(mono)
+
+            Case PairNpKind.AnimaAnimusphere
+                ' Cosmic astral arpeggio + triple meteor impact
+                Dim astro As Single() = SynthArpeggio({587.33, 880.0, 1174.66, 1760.0}, 0.075, 0.40, True)
+                Dim len As Integer = astro.Length \ 2
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim impact As Double = 0.0
+                    For wIdx As Integer = 0 To 2
+                        Dim wt As Double = t - (0.14 + CDbl(wIdx) * 0.16)
+                        If wt >= 0.0 Then
+                            impact += Math.Sin(2.0 * Math.PI * (110.0 - wt * 65.0) * wt) * Math.Exp(-wt * 11.0) * 0.28
+                        End If
+                    Next
+                    astro(i * 2) = Math.Clamp(astro(i * 2) + CSng(impact), -0.95F, 0.95F)
+                    astro(i * 2 + 1) = Math.Clamp(astro(i * 2 + 1) + CSng(impact), -0.95F, 0.95F)
+                Next
+                Return astro
+
+            Case PairNpKind.FetchFailnaught
+                ' 6 rapid piercing cursed arrows + dark minor chord
+                Dim len As Integer = CInt(0.74 * SampleRate)
+                Dim mono(len - 1) As Single
+                For aIdx As Integer = 0 To 5
+                    Dim startSample As Integer = CInt(CDbl(aIdx) * 0.075 * SampleRate)
+                    Dim durSamples As Integer = CInt(0.14 * SampleRate)
+                    For k As Integer = 0 To durSamples - 1
+                        If startSample + k >= len Then Exit For
+                        Dim kt As Double = CDbl(k) / CDbl(SampleRate)
+                        Dim f As Double = 1280.0 - kt * 2800.0 + CDbl(aIdx) * 90.0
+                        mono(startSample + k) += CSng(Math.Sin(2.0 * Math.PI * f * kt) * Math.Exp(-kt * 22.0) * 0.28)
+                    Next
+                Next
+                Return MonoToStereoBuffer(mono)
+
+            Case Else
+                ' First Sun Xibalba: obsidian drone + golden solar detonation
+                Dim len As Integer = CInt(0.84 * SampleRate)
+                Dim mono(len - 1) As Single
+                For i As Integer = 0 To len - 1
+                    Dim t As Double = CDbl(i) / CDbl(SampleRate)
+                    Dim drone As Double = 0.30 * Math.Sin(2.0 * Math.PI * 98.0 * t) * Math.Exp(-t * 2.8)
+                    Dim burst As Double = If(t >= 0.18, (0.34 * Math.Sin(2.0 * Math.PI * 329.63 * (t - 0.18)) + 0.28 * Math.Sin(2.0 * Math.PI * 659.25 * (t - 0.18)) + 0.20 * Math.Sin(2.0 * Math.PI * 987.77 * (t - 0.18))) * Math.Exp(-(t - 0.18) * 3.8), 0.0)
+                    mono(i) = CSng((drone + burst) * 0.56)
+                Next
+                Return MonoToStereoBuffer(mono)
+        End Select
+    End Function
+
     ' --- NAudio Helper Providers ---
     Private NotInheritable Class CachedSound
         Public ReadOnly AudioData As Single()
@@ -902,6 +1065,9 @@ Public Module SoundManager
 
             Dim stepPerSample As Single = 2.4F / CSng(SampleRate * Channels)
             Dim masterBgm As Single = GetEffectiveBgmGain()
+            Dim duckUntil As Long = Interlocked.Read(_duckUntilMs)
+            Dim desiredDuck As Single = If(_audioWatch.ElapsedMilliseconds < duckUntil, Volatile.Read(_duckTarget), 1.0F)
+            Dim duckStep As Single = If(desiredDuck < _duckGain, 5.5F, 1.6F) / CSng(SampleRate * Channels)
 
             For i As Integer = 0 To readCount - 1
                 If _fadeGain < TargetFade Then
@@ -909,7 +1075,12 @@ Public Module SoundManager
                 ElseIf _fadeGain > TargetFade Then
                     _fadeGain = Math.Max(TargetFade, _fadeGain - stepPerSample)
                 End If
-                buffer(offset + i) *= (_fadeGain * masterBgm)
+                If _duckGain < desiredDuck Then
+                    _duckGain = Math.Min(desiredDuck, _duckGain + duckStep)
+                ElseIf _duckGain > desiredDuck Then
+                    _duckGain = Math.Max(desiredDuck, _duckGain - duckStep)
+                End If
+                buffer(offset + i) *= (_fadeGain * masterBgm * _duckGain)
             Next
 
             If TargetFade <= 0.0F AndAlso _fadeGain <= 0.001F Then

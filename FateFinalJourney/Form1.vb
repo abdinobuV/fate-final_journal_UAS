@@ -21,6 +21,9 @@ Public Class Form1
     Private Const MaxPassiveSlots As Integer = 5
     Private Const MaxItemLevel As Integer = 5
     Private Const MaxActiveRegularEnemies As Integer = 95
+    Private Const MinGameLevel As Integer = 10
+    Private Const MaxGameLevel As Integer = 120
+    Private Const GameLevelStep As Integer = 10
     Private Const MaxParticles As Integer = 280
     Private Const MaxDamageTexts As Integer = 72
     Private Const MaxExpOrbs As Integer = 120
@@ -70,7 +73,7 @@ Public Class Form1
     Private _selectedStageIndex As Integer = 0
     Private _newlyUnlockedPairMessage As String = String.Empty
     Private _playMode As PlayMode = PlayMode.LevelMode
-    Private _selectedGameLevel As Integer = 1
+    Private _selectedGameLevel As Integer = MinGameLevel
     Private _menuAnimTime As Single = 0.0F
     Private _upgradeOverlayTitle As String = "LEVEL UP!"
     Private _upgradeOverlaySubtitle As String = "Choose an upgrade (Click a card or press 1, 2, 3)"
@@ -149,7 +152,22 @@ Public Class Form1
     Private _terminalScrollbarRect As RectangleF = RectangleF.Empty
     Private _terminalPresentBoxRect As RectangleF = RectangleF.Empty
     Private _terminalMissionBoxRect As RectangleF = RectangleF.Empty
-    Private ReadOnly _terminalStageBannerRects(5) As RectangleF
+    Private ReadOnly _terminalStageBannerRects(7) As RectangleF
+    Private ReadOnly _terminalStageUnlockRects(6) As RectangleF
+    Private _terminalQuestPickerOpen As Boolean = False
+    Private _terminalQuestBackRect As RectangleF = RectangleF.Empty
+    Private _terminalLevelPillRect As RectangleF = RectangleF.Empty
+    Private ReadOnly _terminalQuestCardRects(11) As RectangleF
+    Private _playerSelectLevelPrevRect As RectangleF = RectangleF.Empty
+    Private _playerSelectLevelNextRect As RectangleF = RectangleF.Empty
+    Private _newlyUnlockedStageMessage As String = String.Empty
+    Private _storyDialogueActive As Boolean = False
+    Private _storyDialogueIsOutro As Boolean = False
+    Private ReadOnly _storyDialogueLines As New List(Of StoryDialogueLine)()
+    Private _storyDialogueIndex As Integer = 0
+    Private _storyDialogueBossStem As String = String.Empty
+    Private _storyBoxRect As RectangleF = RectangleF.Empty
+    Private _storySkipRect As RectangleF = RectangleF.Empty
     Private _playerSelectBackRect As RectangleF = RectangleF.Empty
     Private _playerSelectConfirmRect As RectangleF = RectangleF.Empty
     Private _carouselPrevRect As RectangleF = RectangleF.Empty
@@ -164,8 +182,6 @@ Public Class Form1
     Private _titleTransitionTimer As Single = 0.0F
     Private _modeLevelRect As RectangleF = RectangleF.Empty
     Private _modeEndlessRect As RectangleF = RectangleF.Empty
-    Private _levelPrevRect As RectangleF = RectangleF.Empty
-    Private _levelNextRect As RectangleF = RectangleF.Empty
     Private _playerPrevRect As RectangleF = RectangleF.Empty
     Private _playerNextRect As RectangleF = RectangleF.Empty
     Private _partnerPrevRect As RectangleF = RectangleF.Empty
@@ -228,6 +244,29 @@ Public Class Form1
     Private _titleBgCache As Bitmap = Nothing
     Private _cachedMenuSize As Size = Size.Empty
 
+    ' Cached hot-path GDI+ objects (disposed in OnFormClosed)
+    Private ReadOnly _dmgNormalFont As New Font("Segoe UI", 9.5F, FontStyle.Bold)
+    Private ReadOnly _dmgBigFont As New Font("Segoe UI", 11.5F, FontStyle.Bold)
+    Private ReadOnly _worldPinFont As New Font("Segoe UI", 8.0F, FontStyle.Bold)
+    Private ReadOnly _worldPillowFont As New Font("Segoe UI", 8.2F, FontStyle.Bold)
+    Private ReadOnly _offscreenTagFont As New Font("Segoe UI", 6.8F, FontStyle.Bold)
+    Private ReadOnly _fmtCenter As New StringFormat() With {.Alignment = StringAlignment.Center, .LineAlignment = StringAlignment.Center}
+    Private ReadOnly _fmtTopCenter As New StringFormat() With {.Alignment = StringAlignment.Center}
+
+    ' Gameplay & UI enhancement state
+    Private _slowMoTimer As Single = 0.0F
+    Private _slowMoScale As Single = 1.0F
+    Private _useCursorAim As Boolean = False
+    Private _nextFouRunnerTime As Single = 180.0F
+    Private _bgmMuteIconRect As RectangleF = RectangleF.Empty
+    Private _sfxMuteIconRect As RectangleF = RectangleF.Empty
+    Private _pauseAimModeRect As RectangleF = RectangleF.Empty
+    Private _profileRecordTabIndex As Integer = 0
+    Private _profileTabStatsRect As RectangleF = RectangleF.Empty
+    Private _profileTabHistoryRect As RectangleF = RectangleF.Empty
+    Private _terminalToastText As String = String.Empty
+    Private _terminalToastTimer As Single = 0.0F
+
     Public Sub New()
         InitializeComponent()
 
@@ -255,6 +294,9 @@ Public Class Form1
         SoundManager.BgmVolume = CSng(_highScore.BgmVolume) / 100.0F
         SoundManager.SfxVolume = CSng(_highScore.SfxVolume) / 100.0F
         SoundManager.IsMuted = _highScore.AudioMuted
+        SoundManager.BgmMuted = _highScore.BgmMuted
+        SoundManager.SfxMuted = _highScore.SfxMuted
+        _useCursorAim = String.Equals(_highScore.AimMode, "CURSOR", StringComparison.OrdinalIgnoreCase)
         SoundManager.SetBgmTrack(BgmTrack.Title)
         ScoreManager.SyncMilestonePairUnlocks(_highScore)
         _selectedPairIndex = GameKeys.FindPairIndexById(_highScore.SelectedPairId)
@@ -276,8 +318,59 @@ Public Class Form1
     End Sub
 
     Private Sub StartNewGame()
-        AssetManager.LoadSessionEnemyPool(18, _rng)
+        Dim stage As StageTheme = GetCurrentStage()
+        If _playMode = PlayMode.LevelMode AndAlso Not ScoreManager.IsStageUnlocked(_highScore, stage) Then
+            SoundManager.PlayUiError()
+            ShowTerminalToast(String.Format(CultureInfo.InvariantCulture,
+                L("LOCKED! Clear LB{0} or click Unlock ({1:N0} QP).", "TERKUNCI! Selesaikan LB{0} atau klik Buka ({1:N0} QP)."),
+                Math.Max(1, stage.LostbeltNumber - 1), stage.UnlockCostQP), 2.8F)
+            Return
+        End If
+        _terminalToastTimer = 0.0F
+        AssetManager.LoadSessionEnemyPool(18, _rng, stage.BossSpriteStem)
         ResetGame()
+    End Sub
+
+    Private Sub ShowTerminalToast(message As String, Optional duration As Single = 2.6F)
+        _terminalToastText = message
+        _terminalToastTimer = duration
+    End Sub
+
+    Private Sub StartLostbeltDialogue(isOutro As Boolean)
+        Dim stage As StageTheme = GetCurrentStage()
+        Dim pair As MasterServantPairSpec = GetCurrentPair()
+        Dim mName As String = GameKeys.GetPairMasterDisplayName(pair, _highScore.MasterGender)
+        Dim sName As String = pair.ServantName
+
+        _storyDialogueLines.Clear()
+        _storyDialogueLines.AddRange(GameKeys.GetLostbeltDialogue(stage.Id, isOutro, mName, sName))
+        _storyDialogueBossStem = stage.BossSpriteStem
+        _storyDialogueIsOutro = isOutro
+        _storyDialogueIndex = 0
+        _storyDialogueActive = (_storyDialogueLines.Count > 0)
+        _pressedKeys.Clear()
+        _dashRequested = False
+        If Not isOutro AndAlso _storyDialogueActive Then
+            _battleStartBannerTimer = 0.0F
+        End If
+    End Sub
+
+    Private Sub AdvanceStoryDialogue(skipAll As Boolean)
+        If Not _storyDialogueActive Then
+            Return
+        End If
+        SoundManager.PlayUiClick()
+        If skipAll OrElse _storyDialogueIndex >= _storyDialogueLines.Count - 1 Then
+            _storyDialogueActive = False
+            _storyDialogueIndex = 0
+            If Not _storyDialogueIsOutro AndAlso _gameState = GameState.Playing Then
+                _battleStartBannerTimer = 1.7F
+                Dim st As StageTheme = GetCurrentStage()
+                ShowFloatingBanner(String.Format(CultureInfo.InvariantCulture, "{0}: {1}  (REC. LV.{2})", st.ChapterCode, st.Name.ToUpperInvariant(), _selectedGameLevel), st.AccentColor, Color.FromArgb(26, 28, 52), 2.3F)
+            End If
+        Else
+            _storyDialogueIndex += 1
+        End If
     End Sub
 
     Private Sub PrepareInitialEntities()
@@ -464,6 +557,10 @@ Public Class Form1
         _weaponDamageTotals.Clear()
         _lastEarnedQP = 0
         _newlyUnlockedPairMessage = String.Empty
+        _newlyUnlockedStageMessage = String.Empty
+        _storyDialogueActive = False
+        _storyDialogueLines.Clear()
+        _storyDialogueIndex = 0
         AssetManager.SetActivePair(GetCurrentPair(), _highScore.MasterGender)
 
         _nextDestructibleId = -1
@@ -503,15 +600,19 @@ Public Class Form1
         _elapsedTime = 0.0F
         _score = 0
         _killCount = 0
-        _spawnTimer = 0.6F
+        _spawnTimer = 1.35F
         _nextBossTime = If(_playMode = PlayMode.LevelMode, 120.0F, 60.0F)
         _bossWarningTriggered = False
         _bossWarningTimer = 0.0F
         _bossWarningText = "WARNING: BOSS APPROACHING!"
         _bossCount = 0
         _finalBossSpawned = False
-        _nextRingSwarmTime = 40.0F
+        _nextRingSwarmTime = If(_playMode = PlayMode.EndlessMode, 80.0F, 95.0F)
+        _terminalQuestPickerOpen = False
         _lastEndlessThreatLevel = 1
+        _slowMoTimer = 0.0F
+        _slowMoScale = 1.0F
+        _nextFouRunnerTime = If(_playMode = PlayMode.EndlessMode, 150.0F, 180.0F)
 
         _musashiTimer = 0.40F
         _blackKeyTimer = 0.45F
@@ -528,7 +629,11 @@ Public Class Form1
         If _playMode = PlayMode.EndlessMode Then
             ShowFloatingBanner(L("ENDLESS MODE — SURVIVE!", "MODE TAK TERBATAS — BERTAHAN!"), Color.FromArgb(120, 225, 255), Color.FromArgb(22, 32, 56), 2.2F)
         Else
-            ShowFloatingBanner(String.Format(CultureInfo.InvariantCulture, "LEVEL {0}  ({1:0.00}x)", _selectedGameLevel, GetDifficultyHpMultiplier()), Color.FromArgb(255, 218, 82), Color.FromArgb(32, 26, 52), 2.2F)
+            StartLostbeltDialogue(False)
+            If Not _storyDialogueActive Then
+                Dim st As StageTheme = GetCurrentStage()
+                ShowFloatingBanner(String.Format(CultureInfo.InvariantCulture, "{0}: {1}  (REC. LV.{2})", st.ChapterCode, st.Name.ToUpperInvariant(), _selectedGameLevel), st.AccentColor, Color.FromArgb(26, 28, 52), 2.2F)
+            End If
         End If
     End Sub
 
@@ -537,11 +642,41 @@ Public Class Form1
         _shakeIntensity = Math.Max(_shakeIntensity, intensity)
     End Sub
 
+    Private Sub TriggerSlowMotion(duration As Single, Optional timeScale As Single = 0.25F)
+        _slowMoTimer = Math.Max(_slowMoTimer, duration)
+        _slowMoScale = Math.Clamp(timeScale, 0.15F, 1.0F)
+    End Sub
+
+    Private Sub ToggleAimMode()
+        _useCursorAim = Not _useCursorAim
+        If _highScore IsNot Nothing Then
+            _highScore.AimMode = If(_useCursorAim, "CURSOR", "AUTO")
+            ScoreManager.SaveHighScore(_highScore)
+        End If
+        SoundManager.PlayUiClick()
+        If _gameState = GameState.Playing Then
+            ShowFloatingBanner(If(_useCursorAim, L("AIM MODE: CURSOR [F]", "MODE BIDIK: KURSOR [F]"), L("AIM MODE: AUTO [F]", "MODE BIDIK: OTOMATIS [F]")),
+                If(_useCursorAim, Color.FromArgb(255, 222, 86), Color.FromArgb(125, 228, 255)), Color.FromArgb(22, 30, 56), 1.6F)
+        End If
+    End Sub
+
+    Private Sub ToggleChannelMute(channelId As Integer)
+        If channelId = 1 Then
+            SoundManager.BgmMuted = Not SoundManager.BgmMuted
+            _highScore.BgmMuted = SoundManager.BgmMuted
+        Else
+            SoundManager.SfxMuted = Not SoundManager.SfxMuted
+            _highScore.SfxMuted = SoundManager.SfxMuted
+        End If
+        ScoreManager.SaveHighScore(_highScore)
+        SoundManager.PlayUiClick()
+    End Sub
+
     Protected Overrides Function IsInputKey(keyData As Keys) As Boolean
         Dim keyCode As Keys = keyData And Keys.KeyCode
         Select Case keyCode
             Case Keys.Up, Keys.Down, Keys.Left, Keys.Right, Keys.Space, Keys.Enter, Keys.Tab, Keys.Back,
-                 Keys.W, Keys.A, Keys.S, Keys.D, Keys.Q, Keys.E, Keys.C, Keys.G, Keys.H, Keys.J, Keys.L, Keys.N, Keys.X,
+                 Keys.W, Keys.A, Keys.S, Keys.D, Keys.Q, Keys.E, Keys.F, Keys.C, Keys.G, Keys.H, Keys.J, Keys.L, Keys.N, Keys.X,
                  Keys.P, Keys.Escape, Keys.R, Keys.M, Keys.U, Keys.F11,
                  Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6,
                  Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6
@@ -575,6 +710,15 @@ Public Class Form1
             MyBase.OnKeyDown(e)
             Return
         End If
+        If _storyDialogueActive AndAlso (_gameState = GameState.Playing OrElse _gameState = GameState.Victory) Then
+            If e.KeyCode = Keys.Escape Then
+                AdvanceStoryDialogue(True)
+            ElseIf e.KeyCode = Keys.Space OrElse e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Right OrElse e.KeyCode = Keys.D Then
+                AdvanceStoryDialogue(False)
+            End If
+            MyBase.OnKeyDown(e)
+            Return
+        End If
 
         Select Case _gameState
             Case GameState.TitleScreen
@@ -590,6 +734,52 @@ Public Class Form1
                 If _showHelpModal Then
                     If e.KeyCode = Keys.Escape OrElse e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Space OrElse e.KeyCode = Keys.H Then
                         _showHelpModal = False
+                    End If
+                    MyBase.OnKeyDown(e)
+                    Return
+                End If
+                If _terminalQuestPickerOpen AndAlso _playMode = PlayMode.LevelMode Then
+                    If e.KeyCode = Keys.Escape OrElse e.KeyCode = Keys.Back Then
+                        _terminalQuestPickerOpen = False
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.Left OrElse e.KeyCode = Keys.A Then
+                        ChangeGameLevel(-1)
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.Right OrElse e.KeyCode = Keys.D Then
+                        ChangeGameLevel(1)
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.Up OrElse e.KeyCode = Keys.W Then
+                        ChangeGameLevel(-2)
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.Down OrElse e.KeyCode = Keys.S Then
+                        ChangeGameLevel(2)
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode >= Keys.D1 AndAlso e.KeyCode <= Keys.D9 Then
+                        _selectedGameLevel = (CInt(e.KeyCode - Keys.D1) + 1) * GameLevelStep
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode >= Keys.NumPad1 AndAlso e.KeyCode <= Keys.NumPad9 Then
+                        _selectedGameLevel = (CInt(e.KeyCode - Keys.NumPad1) + 1) * GameLevelStep
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.D0 OrElse e.KeyCode = Keys.NumPad0 Then
+                        _selectedGameLevel = 100
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.OemMinus OrElse e.KeyCode = Keys.Subtract Then
+                        _selectedGameLevel = 110
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.Oemplus OrElse e.KeyCode = Keys.Add Then
+                        _selectedGameLevel = 120
+                        SoundManager.PlayUiClick()
+                    ElseIf e.KeyCode = Keys.C Then
+                        _terminalQuestPickerOpen = False
+                        _previewPairIndex = _selectedPairIndex
+                        AssetManager.SetActivePair(GetCurrentPair(), _highScore.MasterGender)
+                        _gameState = GameState.PlayerSelect
+                    ElseIf e.KeyCode = Keys.Tab Then
+                        _terminalQuestPickerOpen = False
+                        _playMode = PlayMode.EndlessMode
+                    ElseIf e.KeyCode = Keys.Enter OrElse e.KeyCode = Keys.Space Then
+                        _terminalQuestPickerOpen = False
+                        StartNewGame()
                     End If
                     MyBase.OnKeyDown(e)
                     Return
@@ -769,6 +959,8 @@ Public Class Form1
                     _gameState = GameState.Paused
                     _pressedKeys.Clear()
                     _dashRequested = False
+                ElseIf e.KeyCode = Keys.F Then
+                    ToggleAimMode()
                 ElseIf e.KeyCode = Keys.E OrElse e.KeyCode = Keys.Q Then
                     TryActivateNoblePhantasm()
                 Else
@@ -782,6 +974,8 @@ Public Class Form1
                 If e.KeyCode = Keys.Tab Then
                     _showRecipeModal = True
                     SoundManager.PlayUiClick()
+                ElseIf e.KeyCode = Keys.F Then
+                    ToggleAimMode()
                 ElseIf e.KeyCode = Keys.P OrElse e.KeyCode = Keys.Escape Then
                     _showRecipeModal = False
                     _gameState = GameState.Playing
@@ -826,7 +1020,11 @@ Public Class Form1
 
             Case GameState.GameOver, GameState.Victory
                 If e.KeyCode = Keys.N AndAlso _gameState = GameState.Victory AndAlso _playMode = PlayMode.LevelMode Then
-                    _selectedGameLevel = Math.Min(99, _selectedGameLevel + 1)
+                    If _selectedStageIndex < GameKeys.AllStages.Length - 1 AndAlso ScoreManager.IsStageUnlocked(_highScore, GameKeys.AllStages(_selectedStageIndex + 1)) Then
+                        _selectedStageIndex += 1
+                    Else
+                        _selectedGameLevel = NormalizeGameLevel(_selectedGameLevel + GameLevelStep)
+                    End If
                     StartNewGame()
                 ElseIf e.KeyCode = Keys.R Then
                     StartNewGame()
@@ -866,7 +1064,7 @@ Public Class Form1
     End Sub
 
     Protected Overrides Sub OnMouseWheel(e As MouseEventArgs)
-        If _gameState = GameState.MainMenu AndAlso Not _showHelpModal AndAlso _terminalScrollMax > 0.0F Then
+        If _gameState = GameState.MainMenu AndAlso Not _showHelpModal AndAlso Not _terminalQuestPickerOpen AndAlso _terminalScrollMax > 0.0F Then
             _terminalScrollTarget = Math.Clamp(_terminalScrollTarget - CSng(e.Delta) * 0.45F, 0.0F, _terminalScrollMax)
         ElseIf _gameState = GameState.Missions Then
             If _missionsTabIndex = 0 AndAlso _missionsScrollMax > 0.0F Then
@@ -907,7 +1105,22 @@ Public Class Form1
                 MyBase.OnMouseDown(e)
                 Return
             End If
+            If _storyDialogueActive AndAlso (_gameState = GameState.Playing OrElse _gameState = GameState.Victory) Then
+                AdvanceStoryDialogue(_storySkipRect.Contains(clickPt))
+                MyBase.OnMouseDown(e)
+                Return
+            End If
             If _gameState = GameState.Paused OrElse _gameState = GameState.Profile Then
+                If Not _bgmMuteIconRect.IsEmpty AndAlso _bgmMuteIconRect.Contains(clickPt) Then
+                    ToggleChannelMute(1)
+                    MyBase.OnMouseDown(e)
+                    Return
+                End If
+                If Not _sfxMuteIconRect.IsEmpty AndAlso _sfxMuteIconRect.Contains(clickPt) Then
+                    ToggleChannelMute(2)
+                    MyBase.OnMouseDown(e)
+                    Return
+                End If
                 If Not _bgmSliderRect.IsEmpty Then
                     Dim bgmHit As RectangleF = _bgmSliderRect
                     bgmHit.Inflate(6.0F, 9.0F)
@@ -947,29 +1160,56 @@ Public Class Form1
                     If _terminalHelpRect.Contains(clickPt) Then
                         _showHelpModal = True
                     ElseIf _terminalTitleBtnRect.Contains(clickPt) Then
+                        _terminalQuestPickerOpen = False
                         _titleTransitionActive = False
                         _gameState = GameState.TitleScreen
                     ElseIf _terminalPresentBoxRect.Contains(clickPt) Then
+                        _terminalQuestPickerOpen = False
                         _gameState = GameState.Shop
                     ElseIf _terminalMissionBoxRect.Contains(clickPt) Then
+                        _terminalQuestPickerOpen = False
                         _missionsTabIndex = 0
                         _missionsScrollOffset = 0.0F
                         _missionsScrollTarget = 0.0F
                         _gameState = GameState.Missions
                     ElseIf _terminalProfileRect.Contains(clickPt) Then
+                        _terminalQuestPickerOpen = False
                         _gameState = GameState.Profile
                     ElseIf _terminalServantBtnRect.Contains(clickPt) Then
+                        _terminalQuestPickerOpen = False
                         _previewPairIndex = _selectedPairIndex
                         AssetManager.SetActivePair(GetCurrentPair(), _highScore.MasterGender)
                         _gameState = GameState.PlayerSelect
                     ElseIf _startButtonRect.Contains(clickPt) Then
+                        _terminalQuestPickerOpen = False
                         StartNewGame()
-                    ElseIf _levelPrevRect.Contains(clickPt) Then
+                    ElseIf _terminalQuestPickerOpen AndAlso _playMode = PlayMode.LevelMode Then
+                        If _terminalQuestBackRect.Contains(clickPt) Then
+                            _terminalQuestPickerOpen = False
+                            SoundManager.PlayUiClick()
+                        Else
+                            For qi As Integer = 0 To _terminalQuestCardRects.Length - 1
+                                If Not _terminalQuestCardRects(qi).IsEmpty AndAlso _terminalQuestCardRects(qi).Contains(clickPt) Then
+                                    Dim targetLv As Integer = GameKeys.QuestDifficultyTiers(qi).Level
+                                    If _selectedGameLevel = targetLv Then
+                                        _terminalQuestPickerOpen = False
+                                        _previewPairIndex = _selectedPairIndex
+                                        AssetManager.SetActivePair(GetCurrentPair(), _highScore.MasterGender)
+                                        _gameState = GameState.PlayerSelect
+                                        SoundManager.PlayUiClick()
+                                    Else
+                                        _playMode = PlayMode.LevelMode
+                                        _selectedGameLevel = targetLv
+                                        SoundManager.PlayUiClick()
+                                    End If
+                                    Exit For
+                                End If
+                            Next
+                        End If
+                    ElseIf Not _terminalLevelPillRect.IsEmpty AndAlso _terminalLevelPillRect.Contains(clickPt) Then
                         _playMode = PlayMode.LevelMode
-                        ChangeGameLevel(-1)
-                    ElseIf _levelNextRect.Contains(clickPt) Then
-                        _playMode = PlayMode.LevelMode
-                        ChangeGameLevel(1)
+                        _terminalQuestPickerOpen = True
+                        SoundManager.PlayUiClick()
                     ElseIf _terminalScrollbarRect.Contains(clickPt) AndAlso _terminalScrollMax > 0.0F Then
                         Dim ratio As Single = Math.Clamp((clickPt.Y - _terminalScrollbarRect.Y) / Math.Max(1.0F, _terminalScrollbarRect.Height), 0.0F, 1.0F)
                         _terminalScrollTarget = ratio * _terminalScrollMax
@@ -977,27 +1217,62 @@ Public Class Form1
                         If _shopButtonRect.Contains(clickPt) Then
                             _gameState = GameState.Shop
                         Else
-                            For i As Integer = 0 To _terminalStageBannerRects.Length - 1
-                                If _terminalStageBannerRects(i).Contains(clickPt) Then
-                                    If i < GameKeys.AllStages.Length Then
-                                        If _playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i Then
-                                            _previewPairIndex = _selectedPairIndex
-                                            _gameState = GameState.PlayerSelect
-                                        Else
-                                            _playMode = PlayMode.LevelMode
-                                            _selectedStageIndex = i
-                                        End If
+                            Dim handledUnlock As Boolean = False
+                            For ui As Integer = 0 To _terminalStageUnlockRects.Length - 1
+                                If Not _terminalStageUnlockRects(ui).IsEmpty AndAlso _terminalStageUnlockRects(ui).Contains(clickPt) Then
+                                    Dim targetStage As StageTheme = GameKeys.AllStages(ui)
+                                    If ScoreManager.TryBuyStageUnlock(_highScore, targetStage) Then
+                                        _playMode = PlayMode.LevelMode
+                                        _selectedStageIndex = ui
+                                        SoundManager.PlayUiUnlock()
                                     Else
-                                        If _playMode = PlayMode.EndlessMode Then
-                                            _previewPairIndex = _selectedPairIndex
-                                            _gameState = GameState.PlayerSelect
-                                        Else
-                                            _playMode = PlayMode.EndlessMode
-                                        End If
+                                        SoundManager.PlayUiError()
                                     End If
+                                    handledUnlock = True
                                     Exit For
                                 End If
                             Next
+                            If Not handledUnlock Then
+                                For i As Integer = 0 To _terminalStageBannerRects.Length - 1
+                                    If _terminalStageBannerRects(i).Contains(clickPt) Then
+                                        If i < GameKeys.AllStages.Length Then
+                                            Dim clickedStage As StageTheme = GameKeys.AllStages(i)
+                                            Dim isStageOpen As Boolean = ScoreManager.IsStageUnlocked(_highScore, clickedStage)
+                                            If isStageOpen Then
+                                                If _playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i Then
+                                                    _terminalQuestPickerOpen = True
+                                                    SoundManager.PlayUiClick()
+                                                Else
+                                                    _playMode = PlayMode.LevelMode
+                                                    _selectedStageIndex = i
+                                                    SoundManager.PlayUiClick()
+                                                End If
+                                            Else
+                                                If _playMode = PlayMode.LevelMode AndAlso _selectedStageIndex = i Then
+                                                    If ScoreManager.TryBuyStageUnlock(_highScore, clickedStage) Then
+                                                        SoundManager.PlayUiUnlock()
+                                                    Else
+                                                        SoundManager.PlayUiError()
+                                                    End If
+                                                Else
+                                                    _playMode = PlayMode.LevelMode
+                                                    _selectedStageIndex = i
+                                                    SoundManager.PlayUiClick()
+                                                End If
+                                            End If
+                                        Else
+                                            If _playMode = PlayMode.EndlessMode Then
+                                                _previewPairIndex = _selectedPairIndex
+                                                _gameState = GameState.PlayerSelect
+                                            Else
+                                                _playMode = PlayMode.EndlessMode
+                                                SoundManager.PlayUiClick()
+                                            End If
+                                        End If
+                                        Exit For
+                                    End If
+                                Next
+                            End If
                         End If
                     End If
 
@@ -1006,6 +1281,14 @@ Public Class Form1
                     If _playerSelectBackRect.Contains(clickPt) Then
                         SyncActivePairAfterSelect()
                         _gameState = GameState.MainMenu
+                    ElseIf Not _playerSelectLevelPrevRect.IsEmpty AndAlso _playerSelectLevelPrevRect.Contains(clickPt) Then
+                        _playMode = PlayMode.LevelMode
+                        ChangeGameLevel(-1)
+                        SoundManager.PlayUiClick()
+                    ElseIf Not _playerSelectLevelNextRect.IsEmpty AndAlso _playerSelectLevelNextRect.Contains(clickPt) Then
+                        _playMode = PlayMode.LevelMode
+                        ChangeGameLevel(1)
+                        SoundManager.PlayUiClick()
                     ElseIf _playerSelectProfileRect.Contains(clickPt) AndAlso Not _playerSelectProfileRect.IsEmpty Then
                         _gameState = GameState.Profile
                     ElseIf _pairUnlockBtnRect.Contains(clickPt) AndAlso Not _pairUnlockBtnRect.IsEmpty Then
@@ -1124,6 +1407,12 @@ Public Class Form1
                     If _profileBackRect.Contains(clickPt) Then
                         _gameState = GameState.MainMenu
                         SoundManager.PlayUiClick()
+                    ElseIf Not _profileTabStatsRect.IsEmpty AndAlso _profileTabStatsRect.Contains(clickPt) Then
+                        _profileRecordTabIndex = 0
+                        SoundManager.PlayUiClick()
+                    ElseIf Not _profileTabHistoryRect.IsEmpty AndAlso _profileTabHistoryRect.Contains(clickPt) Then
+                        _profileRecordTabIndex = 1
+                        SoundManager.PlayUiClick()
                     ElseIf _profileSelectPairRect.Contains(clickPt) AndAlso Not _profileSelectPairRect.IsEmpty Then
                         _previewPairIndex = _selectedPairIndex
                         _gameState = GameState.PlayerSelect
@@ -1180,6 +1469,8 @@ Public Class Form1
                     If Not _recipeButtonRect.IsEmpty AndAlso _recipeButtonRect.Contains(clickPt) Then
                         _showRecipeModal = True
                         SoundManager.PlayUiClick()
+                    ElseIf Not _pauseAimModeRect.IsEmpty AndAlso _pauseAimModeRect.Contains(clickPt) Then
+                        ToggleAimMode()
                     ElseIf _pauseResumeRect.Contains(clickPt) Then
                         _showRecipeModal = False
                         _gameState = GameState.Playing
@@ -1194,7 +1485,11 @@ Public Class Form1
 
                 Case GameState.GameOver, GameState.Victory
                     If _gameState = GameState.Victory AndAlso _playMode = PlayMode.LevelMode AndAlso _nextLevelButtonRect.Contains(clickPt) Then
-                        _selectedGameLevel = Math.Min(99, _selectedGameLevel + 1)
+                        If _selectedStageIndex < GameKeys.AllStages.Length - 1 AndAlso ScoreManager.IsStageUnlocked(_highScore, GameKeys.AllStages(_selectedStageIndex + 1)) Then
+                            _selectedStageIndex += 1
+                        Else
+                            _selectedGameLevel = NormalizeGameLevel(_selectedGameLevel + GameLevelStep)
+                        End If
                         StartNewGame()
                     ElseIf _restartButtonRect.Contains(clickPt) Then
                         StartNewGame()
@@ -1202,7 +1497,7 @@ Public Class Form1
                         _gameState = GameState.MainMenu
                     End If
             End Select
-        ElseIf e.Button = MouseButtons.Right AndAlso _gameState = GameState.Playing Then
+        ElseIf e.Button = MouseButtons.Right AndAlso _gameState = GameState.Playing AndAlso Not _storyDialogueActive Then
             TryActivateNoblePhantasm()
         End If
 
@@ -1213,7 +1508,7 @@ Public Class Form1
         _pressedKeys.Clear()
         _dashRequested = False
         _draggingSlider = 0
-        If _gameState = GameState.Playing Then
+        If _gameState = GameState.Playing AndAlso Not _storyDialogueActive Then
             _showRecipeModal = False
             _gameState = GameState.Paused
         End If
@@ -1255,6 +1550,13 @@ Public Class Form1
         RemoveHandler _gameTimer.Tick, AddressOf OnGameTick
         _gameTimer.Dispose()
         _stopwatch.Stop()
+        _dmgNormalFont.Dispose()
+        _dmgBigFont.Dispose()
+        _worldPinFont.Dispose()
+        _worldPillowFont.Dispose()
+        _offscreenTagFont.Dispose()
+        _fmtCenter.Dispose()
+        _fmtTopCenter.Dispose()
         MyBase.OnFormClosed(e)
     End Sub
 
@@ -1287,7 +1589,22 @@ Public Class Form1
         dt = Math.Clamp(dt, 0.0F, 0.05F)
 
         If _gameState = GameState.Playing Then
-            UpdateGame(dt)
+            If _storyDialogueActive Then
+                _menuAnimTime += dt
+                UpdateWeatherParticles(dt, 0.0F, 0.0F)
+            Else
+                Dim effectiveDt As Single = dt
+                If _slowMoTimer > 0.0F Then
+                    _slowMoTimer = Math.Max(0.0F, _slowMoTimer - dt)
+                    effectiveDt = dt * _slowMoScale
+                    If _slowMoTimer <= 0.0F Then
+                        _slowMoScale = 1.0F
+                    End If
+                End If
+                UpdateGame(effectiveDt)
+            End If
+        ElseIf _gameState = GameState.Victory AndAlso _storyDialogueActive Then
+            _menuAnimTime += dt
         ElseIf _gameState = GameState.ChestReward Then
             If _chestFlashTimer > 0.0F Then
                 _chestFlashTimer = Math.Max(0.0F, _chestFlashTimer - dt)
@@ -1303,6 +1620,9 @@ Public Class Form1
                 End If
             ElseIf _gameState = GameState.MainMenu Then
                 _terminalScrollOffset += (_terminalScrollTarget - _terminalScrollOffset) * Math.Min(1.0F, dt * 14.0F)
+                If _terminalToastTimer > 0.0F Then
+                    _terminalToastTimer = Math.Max(0.0F, _terminalToastTimer - dt)
+                End If
             ElseIf _gameState = GameState.Missions AndAlso _missionsTabIndex = 0 Then
                 _missionsScrollOffset += (_missionsScrollTarget - _missionsScrollOffset) * Math.Min(1.0F, dt * 14.0F)
             End If
@@ -1357,15 +1677,23 @@ Public Class Form1
             _highScore.AudioMuted = False
         End If
         If sliderId = 1 Then
+            If pct > 0 AndAlso SoundManager.BgmMuted Then
+                SoundManager.BgmMuted = False
+                _highScore.BgmMuted = False
+            End If
             _highScore.BgmVolume = pct
             SoundManager.BgmVolume = CSng(pct) / 100.0F
         Else
+            If pct > 0 AndAlso SoundManager.SfxMuted Then
+                SoundManager.SfxMuted = False
+                _highScore.SfxMuted = False
+            End If
             _highScore.SfxVolume = pct
             SoundManager.SfxVolume = CSng(pct) / 100.0F
         End If
     End Sub
 
-    Private Sub DrawVolumeSlider(g As Graphics, label As String, rect As RectangleF, volumePct As Integer, fillColor As Color, labelFont As Font)
+    Private Sub DrawVolumeSlider(g As Graphics, label As String, rect As RectangleF, volumePct As Integer, fillColor As Color, labelFont As Font, Optional isChannelMuted As Boolean = False, Optional ByRef muteIconRectOut As RectangleF = Nothing)
         Dim clampedPct As Integer = Math.Clamp(volumePct, 0, 100)
         Dim frac As Single = CSng(clampedPct) / 100.0F
         Dim hovered As Boolean = rect.Contains(_mousePos)
@@ -1373,17 +1701,46 @@ Public Class Form1
         Dim trackY As Single = rect.Y + (rect.Height - trackH) * 0.5F
         Dim knobX As Single = rect.X + rect.Width * frac
         Dim knobY As Single = rect.Y + rect.Height * 0.5F
+        Dim effectiveMuted As Boolean = SoundManager.IsMuted OrElse isChannelMuted
+        Dim activeFill As Color = If(effectiveMuted, Color.FromArgb(115, 128, 148), fillColor)
 
-        Using lblBr As New SolidBrush(Color.FromArgb(205, 222, 248)),
+        Dim muteBtnRect As New RectangleF(rect.X - 60.0F, rect.Y + (rect.Height - 16.0F) * 0.5F, 18.0F, 16.0F)
+        muteIconRectOut = muteBtnRect
+        Dim muteHov As Boolean = muteBtnRect.Contains(_mousePos)
+
+        Using lblBr As New SolidBrush(If(effectiveMuted, Color.FromArgb(245, 118, 128), Color.FromArgb(205, 222, 248))),
               valBr As New SolidBrush(Color.FromArgb(255, 226, 98)),
               trackBr As New SolidBrush(Color.FromArgb(210, 14, 20, 36)),
-              fillBr As New SolidBrush(fillColor),
+              fillBr As New SolidBrush(activeFill),
               borderPen As New Pen(Color.FromArgb(170, 120, 155, 215), 1.1F),
               knobBr As New SolidBrush(If(hovered, Color.White, Color.FromArgb(245, 250, 255))),
-              knobPen As New Pen(fillColor, 2.0F),
+              knobPen As New Pen(activeFill, 2.0F),
+              spkBg As New SolidBrush(If(muteHov, Color.FromArgb(235, 34, 48, 82), Color.FromArgb(205, 16, 22, 40))),
+              spkPen As New Pen(If(effectiveMuted, Color.FromArgb(235, 95, 105), If(muteHov, Color.White, Color.FromArgb(145, 185, 235))), 1.1F),
+              spkIconBr As New SolidBrush(If(effectiveMuted, Color.FromArgb(238, 102, 114), Color.FromArgb(128, 224, 255))),
+              spkMutePen As New Pen(Color.FromArgb(245, 105, 115), 1.5F),
               nearFmt As New StringFormat() With {.Alignment = StringAlignment.Near, .LineAlignment = StringAlignment.Center},
               farFmt As New StringFormat() With {.Alignment = StringAlignment.Far, .LineAlignment = StringAlignment.Center}
-            g.DrawString(label, labelFont, lblBr, New RectangleF(rect.X - 54.0F, rect.Y, 48.0F, rect.Height), nearFmt)
+            g.FillRectangle(spkBg, muteBtnRect)
+            g.DrawRectangle(spkPen, muteBtnRect.X, muteBtnRect.Y, muteBtnRect.Width, muteBtnRect.Height)
+            Dim scx As Single = muteBtnRect.X + 7.5F
+            Dim scy As Single = muteBtnRect.Y + muteBtnRect.Height * 0.5F
+            g.FillPolygon(spkIconBr, {
+                New PointF(scx - 4.0F, scy - 2.2F),
+                New PointF(scx - 1.5F, scy - 2.2F),
+                New PointF(scx + 2.0F, scy - 4.8F),
+                New PointF(scx + 2.0F, scy + 4.8F),
+                New PointF(scx - 1.5F, scy + 2.2F),
+                New PointF(scx - 4.0F, scy + 2.2F)
+            })
+            If effectiveMuted Then
+                g.DrawLine(spkMutePen, scx + 3.5F, scy - 3.0F, scx + 7.8F, scy + 3.0F)
+                g.DrawLine(spkMutePen, scx + 7.8F, scy - 3.0F, scx + 3.5F, scy + 3.0F)
+            Else
+                g.DrawArc(spkPen, scx + 2.2F, scy - 3.6F, 4.5F, 7.2F, -60.0F, 120.0F)
+            End If
+
+            g.DrawString(label, labelFont, lblBr, New RectangleF(rect.X - 38.0F, rect.Y, 34.0F, rect.Height), nearFmt)
             g.FillRectangle(trackBr, rect.X, trackY, rect.Width, trackH)
             If frac > 0.0F Then
                 g.FillRectangle(fillBr, rect.X, trackY, rect.Width * frac, trackH)
@@ -1407,12 +1764,25 @@ Public Class Form1
         Return lv
     End Function
 
+    Private Function NormalizeGameLevel(lv As Integer) As Integer
+        Dim snapped As Integer = CInt(Math.Round(CDbl(lv) / CDbl(GameLevelStep))) * GameLevelStep
+        Return Math.Clamp(snapped, MinGameLevel, MaxGameLevel)
+    End Function
+
     Private Sub ChangeGameLevel(delta As Integer)
-        _selectedGameLevel = Math.Clamp(_selectedGameLevel + delta, 1, 99)
+        _selectedGameLevel = NormalizeGameLevel(_selectedGameLevel + delta * GameLevelStep)
     End Sub
 
     Private Function GetLevelDifficultyIndex() As Integer
-        Return If(_playMode = PlayMode.LevelMode, Math.Max(0, _selectedGameLevel - 1), 0)
+        Return If(_playMode = PlayMode.LevelMode, Math.Clamp((_selectedGameLevel \ GameLevelStep) - 1, 0, GameKeys.QuestDifficultyTiers.Length - 1), 0)
+    End Function
+
+    Private Function GetLostbeltDifficultyIndex() As Integer
+        Return If(_playMode = PlayMode.LevelMode, Math.Max(0, GetCurrentStage().LostbeltNumber - 1), 0)
+    End Function
+
+    Private Function GetLostbeltQpMultiplier() As Single
+        Return If(_playMode = PlayMode.LevelMode, (1.0F + CSng(GetLevelDifficultyIndex()) * 0.20F) * (1.0F + CSng(GetLostbeltDifficultyIndex()) * 0.15F), 1.0F)
     End Function
 
     Private Function GetEndlessElapsedMinutes() As Single
@@ -1424,10 +1794,15 @@ Public Class Form1
     End Function
 
     Private Function GetActiveRegularEnemyCap() As Integer
+        Dim tSec As Single = Math.Max(0.0F, _elapsedTime)
         If _playMode = PlayMode.EndlessMode Then
-            Return Math.Min(210, MaxActiveRegularEnemies + CInt(Math.Floor(GetEndlessElapsedMinutes() * 16.0F)))
+            If tSec < 360.0F Then
+                Return CInt(Math.Round(12.0F + CSng(MaxActiveRegularEnemies - 12) * MathF.Pow(tSec / 360.0F, 1.25F)))
+            End If
+            Return Math.Min(210, MaxActiveRegularEnemies + CInt(Math.Floor((tSec - 360.0F) / 60.0F * 16.0F)))
         End If
-        Return MaxActiveRegularEnemies
+        Dim progress As Single = Math.Clamp(tSec / 540.0F, 0.0F, 1.0F)
+        Return CInt(Math.Round(10.0F + CSng(MaxActiveRegularEnemies - 10) * MathF.Pow(progress, 1.35F)))
     End Function
 
     Private Function GetDifficultyHpMultiplier() As Single
@@ -1435,7 +1810,7 @@ Public Class Form1
             Dim mins As Single = GetEndlessElapsedMinutes()
             Return 1.0F + mins * 0.45F + mins * mins * 0.14F
         End If
-        Return 1.0F + CSng(GetLevelDifficultyIndex()) * 0.35F
+        Return (1.0F + CSng(GetLevelDifficultyIndex()) * 0.35F) * (1.0F + CSng(GetLostbeltDifficultyIndex()) * 0.18F)
     End Function
 
     Private Function GetDifficultySpeedMultiplier() As Single
@@ -1449,7 +1824,7 @@ Public Class Form1
         If _playMode = PlayMode.EndlessMode Then
             Return 1.0F + GetEndlessElapsedMinutes() * 0.24F
         End If
-        Return 1.0F + CSng(GetLevelDifficultyIndex()) * 0.22F
+        Return (1.0F + CSng(GetLevelDifficultyIndex()) * 0.22F) * (1.0F + CSng(GetLostbeltDifficultyIndex()) * 0.10F)
     End Function
 
     Private Function GetDifficultyScoreMultiplier() As Single
@@ -1487,6 +1862,21 @@ Public Class Form1
         Dim sparrowLv As Single = CSng(GetPassiveLevel(GameKeys.PassiveSparrowBounty))
         Dim lanternLv As Single = CSng(GetPassiveLevel(GameKeys.PassivePumpkinLantern))
         Return 1.0F + GetCurrentPair().AreaBonus + 0.16F * sparrowLv + 0.10F * lanternLv
+    End Function
+
+    Private Function GetCritChanceTotal() As Single
+        Dim maskLv As Single = CSng(GetPassiveLevel(GameKeys.PassiveAssassinMask))
+        Return Math.Min(0.85F, GetCurrentPair().CritChance + 0.07F * maskLv)
+    End Function
+
+    Private Function GetBossDamageBonusTotal() As Single
+        Dim cakeLv As Single = CSng(GetPassiveLevel(GameKeys.PassiveCheesecake))
+        Return GetCurrentPair().BossDamageBonus + 0.14F * cakeLv
+    End Function
+
+    Private Function GetNpGainMultiplierTotal() As Single
+        Dim chaliceLv As Single = CSng(GetPassiveLevel(GameKeys.PassiveChalice))
+        Return GetCurrentPair().NpGainMult + 0.18F * chaliceLv + 0.12F * CSng(_highScore.MetaNpLevel)
     End Function
 
     Private Sub ShowFloatingBanner(text As String, accentColor As Color, bgColor As Color, Optional duration As Single = 2.0F)
